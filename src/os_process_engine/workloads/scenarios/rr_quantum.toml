@@ -1,0 +1,25 @@
+
+name = "rr_quantum"
+description = "Comparacion de quantum en procesos CPU-bound e I/O-bound."
+context_switch_ticks = 1
+quantum_options = [1, 2, 4, 8]
+
+[[processes]]
+pid = 1
+arrival_tick = 0
+priority = 0
+cpu_bursts = [12]
+
+[[processes]]
+pid = 2
+arrival_tick = 0
+priority = 0
+cpu_bursts = [2, 3, 2]
+io_bursts = [4, 5]
+
+[[processes]]
+pid = 3
+arrival_tick = 2
+priority = 0
+cpu_bursts = [3, 2]
+io_bursts = [6]

@@ -1,0 +1,41 @@
+
+name = "starvation"
+description = "Evaluacion del riesgo de inanicion y del mecanismo de aging."
+context_switch_ticks = 0
+aging_interval = 5
+
+[[processes]]
+pid = 1
+arrival_tick = 0
+priority = 9
+cpu_bursts = [20]
+
+[[processes]]
+pid = 2
+arrival_tick = 0
+priority = 1
+cpu_bursts = [4]
+
+[[processes]]
+pid = 3
+arrival_tick = 2
+priority = 1
+cpu_bursts = [4]
+
+[[processes]]
+pid = 4
+arrival_tick = 4
+priority = 1
+cpu_bursts = [4]
+
+[[processes]]
+pid = 5
+arrival_tick = 6
+priority = 1
+cpu_bursts = [4]
+
+[[processes]]
+pid = 6
+arrival_tick = 8
+priority = 1
+cpu_bursts = [4]
