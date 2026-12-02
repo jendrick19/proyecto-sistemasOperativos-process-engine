@@ -22,5 +22,4 @@ __all__ = [
     "SchedulerError",
     "SchedulerTypeError",
     "SchedulerValueError",
-
 ]
