@@ -1,0 +1,22 @@
+
+name = "convoy"
+description = "Comparacion del efecto convoy entre FCFS y SJF."
+context_switch_ticks = 0
+
+[[processes]]
+pid = 1
+arrival_tick = 0
+priority = 0
+cpu_bursts = [10]
+
+[[processes]]
+pid = 2
+arrival_tick = 0
+priority = 0
+cpu_bursts = [2]
+
+[[processes]]
+pid = 3
+arrival_tick = 0
+priority = 0
+cpu_bursts = [2]

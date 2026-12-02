@@ -1,0 +1,11 @@
+
+name = "stress"
+description = "Carga masiva reproducible de mil procesos mixtos."
+context_switch_ticks = 1
+quantum_options = [2, 4, 8]
+
+[generation]
+count = 1000
+kind = "mixed"
+seed = 42
+arrival_window = 100
