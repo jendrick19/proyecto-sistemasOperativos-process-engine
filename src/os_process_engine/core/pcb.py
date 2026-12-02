@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
+from os_process_engine.core.states import ProcessState
+
 log = logging.getLogger(__name__)
 
 
@@ -62,7 +64,7 @@ class PCB:
 
     pid: int
     ppid: int | None = None
-    state: str = "NEW"
+    state: ProcessState = ProcessState.NEW
     priority: int = 0
     pc: int = 0
     registers: dict[str, int] = field(default_factory=dict)
@@ -84,10 +86,14 @@ class PCB:
                     f"Un proceso no puede ser padre de sí mismo (pid={self.pid})"
                 )
 
-        if not isinstance(self.state, str):
-            raise PCBTypeError(f"state debe ser una cadena, se recibió {type(self.state).__name__}")
-        if not self.state.strip():
-            raise PCBValidationError("state no puede estar vacío")
+        if not isinstance(self.state, (ProcessState, str)):
+            raise PCBTypeError(
+                f"state debe ser ProcessState o cadena, se recibió {type(self.state).__name__}"
+            )
+        try:
+            self.state = ProcessState(self.state)
+        except ValueError as exc:
+            raise PCBValidationError(f"state inválido: {self.state!r}") from exc
 
         if not isinstance(self.name, str):
             raise PCBTypeError(f"name debe ser una cadena, se recibió {type(self.name).__name__}")

@@ -8,13 +8,14 @@ from os_process_engine.core.pcb import (
     PCBTypeError,
     PCBValidationError,
 )
+from os_process_engine.core.states import ProcessState
 
 
 def test_creacion_minima_por_defecto() -> None:
     pcb = PCB(pid=1)
     assert pcb.pid == 1
     assert pcb.ppid is None
-    assert pcb.state == "NEW"
+    assert pcb.state is ProcessState.NEW
     assert pcb.priority == 0
     assert pcb.pc == 0
     assert pcb.registers == {}
@@ -116,6 +117,9 @@ def test_rechaza_state_o_name_invalidos() -> None:
 
     with pytest.raises(PCBValidationError):
         PCB(pid=1, state="   ")
+
+    with pytest.raises(PCBValidationError):
+        PCB(pid=1, state="UNKNOWN")
 
     with pytest.raises(PCBTypeError):
         PCB(pid=1, name=42)  # type: ignore[arg-type]
