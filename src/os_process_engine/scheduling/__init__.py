@@ -10,11 +10,17 @@ from os_process_engine.scheduling.base import (
     SchedulerValueError,
 )
 from os_process_engine.scheduling.fcfs import FCFSScheduler
+from os_process_engine.scheduling.mlfq import MLFQScheduler
+from os_process_engine.scheduling.priority import PriorityScheduler
+from os_process_engine.scheduling.round_robin import RoundRobinScheduler
 from os_process_engine.scheduling.sjf import SJFScheduler
 from os_process_engine.scheduling.srtf import SRTFScheduler
 
 __all__ = [
     "FCFSScheduler",
+    "MLFQScheduler",
+    "PriorityScheduler",
+    "RoundRobinScheduler",
     "SJFScheduler",
     "SRTFScheduler",
     "SchedulableProcess",
