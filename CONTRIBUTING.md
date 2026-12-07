@@ -1,13 +1,24 @@
 # Guía de contribución
 
 ## Flujo de trabajo
+`main` **no tiene protección**: no hace falta pedir aprobación a nadie para subir cambios.
+Se puede hacer push directo a `main` o, si prefieres que alguien revise, abrir un PR y
+fusionarlo tú mismo.
+
 1. Toma una issue del tablero y asígnatela.
-2. Crea una rama desde `main`: `feat/e2-round-robin`, `fix/e3-unlink-shm`, `docs/e5-diagramas`.
+2. Trae lo último antes de empezar: `git switch main` y `git pull`.
 3. Commits pequeños con [Conventional Commits](https://www.conventionalcommits.org/es/):
    `feat(scheduling): agregar Round Robin`, `test(ipc): estrés productor-consumidor`.
-4. Antes del PR: `ruff check . ; ruff format . ; mypy ; pytest` (todo en verde).
-5. Abre el PR enlazando la issue (`Closes #12`). Pide revisión a **alguien de otra escuadra**.
-6. Se fusiona con 1 aprobación y CI en verde. Nadie hace push directo a `main`.
+4. Antes de subir: `ruff check . ; ruff format . ; mypy ; pytest` (todo en verde).
+   Nadie bloquea tu push, así que esta revisión depende de ti.
+5. Vuelve a hacer `git pull` justo antes de `git push`, para no pisar el trabajo de otros.
+   Si hay conflictos, resuélvelos en tu PC y corre las pruebas otra vez.
+6. Si cierras una issue, menciónala en el commit (`Closes #12`).
+
+**Reglas para no romper `main`:**
+- Nunca uses `git push --force` (ni `-f`) sobre `main`: borra el trabajo de los demás.
+- El CI sigue corriendo en cada push. Si se pone en rojo, quien lo rompió lo arregla primero.
+- Si un cambio toca archivos de otra escuadra, avisa en el chat antes de subirlo.
 
 ## Reglas de código
 - Tipado completo (`mypy --strict`). Nada de `Any` sin justificación.
