@@ -30,10 +30,20 @@ fusionarlo tú mismo.
 - Tiempos en *ticks* enteros; la simulación debe ser determinista (semilla fija).
 
 ## Interfaces entre escuadras
-Las definen los 5 líderes en la reunión del día 2 (PCB, estados, eventos, `Scheduler`,
-métricas). Una vez acordadas, se listan aquí y quedan congeladas:
-agregar algo = avisar en el chat de líderes; renombrar o quitar = acuerdo de los 5 líderes.
+Las interfaces vigentes están congeladas en `main` y verificadas por `tests/integration/test_contracts.py`
+(ver también `docs/DECISIONES.md` y `docs/INTEGRACION_E5_B.md`).
+Agregar un miembro opcional requiere avisar en el chat de líderes; renombrar o quitar un contrato existente requiere acuerdo de los 5 líderes.
 
-| Archivo | Escuadra dueña | Estado |
-|---|---|---|
-| _por definir_ | | |
+| Archivo | Símbolos clave | Escuadra dueña | Estado |
+|---|---|---|---|
+| `src/os_process_engine/core/clock.py` | `Clock` | E1 (adelantado E5) | Congelada |
+| `src/os_process_engine/core/states.py` | `ProcessState`, `VALID_TRANSITIONS`, `InvalidTransitionError` | E1-A | Congelada |
+| `src/os_process_engine/core/pcb.py` | `PCB` | E1-A | Congelada |
+| `src/os_process_engine/core/state_machine.py` | `StateMachine` | E1-A | Congelada |
+| `src/os_process_engine/core/process_table.py` | `ProcessTable` | E1-B | Congelada |
+| `src/os_process_engine/scheduling/base.py` | `SchedulableProcess`, `Scheduler` | E2-A | Congelada |
+| `src/os_process_engine/scheduling/dispatcher.py` | `Dispatcher` | E2-C | Congelada |
+| `src/os_process_engine/metrics/collector.py` | `MetricsCollector`, `ProcessMetrics`, `SystemMetrics` | E4-A | Congelada |
+| `src/os_process_engine/metrics/timeline.py` | `ExecutionInterval`, `ExecutionKind`, `timeline_from_ticks` | E4-C | Congelada |
+| `src/os_process_engine/workloads/generator.py` | `ProcessSpec`, `GenerationSpec`, `Scenario` | E4-B | Congelada |
+| `src/os_process_engine/engine.py` | `SimulationEngine`, `SimulationResult`, `simulate` | E5-B | Congelada |
