@@ -11,6 +11,7 @@ from os_process_engine.scheduling import (
     DispatcherTypeError,
     DispatcherValueError,
     MediumTermScheduler,
+    MediumTermTypeError,
     MediumTermValueError,
 )
 from os_process_engine.scheduling.fcfs import FCFSScheduler
@@ -150,3 +151,51 @@ def test_idle_y_mismo_pid_no_cobra_cambio_de_contexto() -> None:
     dispatcher.dispatch(None, p2, tick=6)  # cambia a PID distinto tras idle
     assert dispatcher.context_switches == 1
     assert dispatcher.total_real_ns == dispatcher.real_switch_ns
+
+
+def test_medium_term_validaciones_y_casos_borde() -> None:
+    scheduler = FCFSScheduler()
+    medium = MediumTermScheduler(max_ready=1)
+    p1 = PCB(pid=1, state=ProcessState.READY, remaining_burst=3)
+    p2 = PCB(pid=2, state=ProcessState.RUNNING, remaining_burst=2)
+    p3 = PCB(pid=3, state=ProcessState.NEW, remaining_burst=1)
+    scheduler.add(p1)
+
+    with pytest.raises(MediumTermValueError):
+        MediumTermScheduler(max_ready=-1)
+    with pytest.raises(MediumTermTypeError):
+        MediumTermScheduler(max_ready=True)  # type: ignore[arg-type]
+
+    assert medium.suspend(p2, tick=1) is p2
+    assert p2.state == ProcessState.SUSPENDED_READY
+    assert medium.get_suspended(2) is p2
+    assert medium.suspended_processes == (p2,)
+
+    with pytest.raises(MediumTermValueError):
+        medium.suspend(p3)
+    with pytest.raises(MediumTermValueError):
+        medium.resume(p1)
+    with pytest.raises(MediumTermValueError):
+        medium.resume(p2, scheduler=scheduler)
+
+    medium.clear()
+    assert medium.suspended_count == 0
+    assert medium.get_suspended(2) is None
+    assert MediumTermScheduler().suspend_if_overloaded(p1, ready_count=5) is False
+
+    with pytest.raises(MediumTermTypeError):
+        medium.suspend("no-pcb")  # type: ignore[arg-type]
+    with pytest.raises(MediumTermTypeError):
+        medium.suspend(p1, tick=True)  # type: ignore[arg-type]
+    with pytest.raises(MediumTermValueError):
+        medium.suspend(p1, tick=-1)
+    with pytest.raises(MediumTermTypeError):
+        medium.suspend(p1, scheduler="FCFS")  # type: ignore[arg-type]
+    with pytest.raises(MediumTermTypeError):
+        medium.is_suspended(True)  # type: ignore[arg-type]
+    with pytest.raises(MediumTermValueError):
+        medium.is_suspended(-1)
+    with pytest.raises(MediumTermTypeError):
+        medium.suspend_if_overloaded(p1, ready_count=True)  # type: ignore[arg-type]
+    with pytest.raises(MediumTermValueError):
+        medium.suspend_if_overloaded(p1, ready_count=-1)
