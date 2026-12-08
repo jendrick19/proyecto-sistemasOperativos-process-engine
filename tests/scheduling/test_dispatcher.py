@@ -133,3 +133,20 @@ def test_suspend_if_overloaded() -> None:
     assert medium.suspend_if_overloaded(process, ready_count=2) is True
     assert process.state == ProcessState.SUSPENDED_READY
     assert medium.suspend_if_overloaded(process, ready_count=1) is False
+
+
+def test_idle_y_mismo_pid_no_cobra_cambio_de_contexto() -> None:
+    dispatcher = Dispatcher(context_switch_cost=2)
+    p1 = PCB(pid=1, state=ProcessState.READY)
+    p2 = PCB(pid=2, state=ProcessState.READY)
+
+    dispatcher.dispatch(None, p1, tick=0)
+    dispatcher.dispatch(p1, None, tick=2)  # CPU ociosa
+    assert dispatcher.current_pid is None
+    dispatcher.dispatch(None, p1, tick=4)  # vuelve el mismo PID
+    assert dispatcher.context_switches == 0
+
+    dispatcher.dispatch(p1, None, tick=5)
+    dispatcher.dispatch(None, p2, tick=6)  # cambia a PID distinto tras idle
+    assert dispatcher.context_switches == 1
+    assert dispatcher.total_real_ns == dispatcher.real_switch_ns

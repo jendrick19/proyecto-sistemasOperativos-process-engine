@@ -29,16 +29,16 @@ from os_process_engine.scheduling.sjf import SJFScheduler
 from os_process_engine.scheduling.srtf import SRTFScheduler
 
 __all__ = [
-    "FCFSScheduler",
     "Dispatcher",
     "DispatcherError",
     "DispatcherTypeError",
     "DispatcherValueError",
+    "FCFSScheduler",
+    "MLFQScheduler",
     "MediumTermError",
     "MediumTermScheduler",
     "MediumTermTypeError",
     "MediumTermValueError",
-    "MLFQScheduler",
     "PriorityScheduler",
     "RoundRobinScheduler",
     "SJFScheduler",

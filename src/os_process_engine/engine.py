@@ -180,6 +180,7 @@ class SimulationEngine:
             self._io_left[spec.pid] = deque(spec.io_bursts)
 
         self._running: PCB | None = None
+        self._last_pcb: PCB | None = None
         self._incoming: PCB | None = None
         self._cs_remaining = 0
         self._ran_since_dispatch = True
@@ -293,7 +294,7 @@ class SimulationEngine:
             processes=tuple(self._pcbs[pid] for pid in sorted(self._pcbs)),
             context_switches=self._dispatcher.switch_count,
             preemptions=self._preemptions,
-            context_switch_real_ns=self._dispatcher.total_real_ns,
+            context_switch_real_ns=self._dispatcher.real_switch_ns,
             d_state_alerts=tuple(self._alerted),
         )
 
@@ -335,11 +336,18 @@ class SimulationEngine:
         if selected is None:
             return
         pcb = self._pcbs[selected.pid]
-        result = self._dispatcher.dispatch(pcb, tick=now)
-        if result.cost_ticks > 0:
-            self._collector.record_context_switch(result.cost_ticks)
+        prev_switches = self._dispatcher.switch_count
+        self._dispatcher.dispatch(self._last_pcb, pcb, tick=now)
+        self._last_pcb = pcb
+        cost_ticks = (
+            self._dispatcher.context_switch_cost
+            if self._dispatcher.switch_count > prev_switches
+            else 0
+        )
+        if cost_ticks > 0:
+            self._collector.record_context_switch(cost_ticks)
             self._incoming = pcb
-            self._cs_remaining = result.cost_ticks
+            self._cs_remaining = cost_ticks
         else:
             self._states.transition(pcb, ProcessState.RUNNING, tick=now)
             self._running = pcb

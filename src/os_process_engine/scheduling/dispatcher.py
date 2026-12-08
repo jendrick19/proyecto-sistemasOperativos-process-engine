@@ -38,6 +38,7 @@ class Dispatcher:
         self._real_ns = 0
         self._last_real_ns = 0
         self._current_pid: int | None = None
+        self._last_pid: int | None = None
 
     @property
     def cs_cost(self) -> int:
@@ -70,6 +71,11 @@ class Dispatcher:
         return self._real_ns
 
     @property
+    def total_real_ns(self) -> int:
+        """Alias de ``real_switch_ns``."""
+        return self._real_ns
+
+    @property
     def last_real_switch_ns(self) -> int:
         """Duración real del último cambio medido en nanosegundos."""
         return self._last_real_ns
@@ -95,30 +101,33 @@ class Dispatcher:
         self._validate_pcb(outgoing, "outgoing")
         self._validate_pcb(incoming, "incoming")
 
+        incoming_pid = incoming.pid if incoming is not None else None
+        is_first_dispatch = outgoing is None and self._last_pid is None
+        is_same_process = incoming is not None and (
+            (outgoing is not None and outgoing.pid == incoming.pid)
+            or (outgoing is None and self._last_pid == incoming.pid)
+        )
+        is_idle_target = incoming is None
+        is_switch = not is_first_dispatch and not is_same_process and not is_idle_target
+
+        start = time.perf_counter_ns()
         if outgoing is not None:
             outgoing.save_context(outgoing.pc, outgoing.registers)
-
-        incoming_pid = incoming.pid if incoming is not None else None
-        is_first_dispatch = outgoing is None and self._current_pid is None
-        is_same_process = (
-            outgoing is not None and incoming is not None and outgoing.pid == incoming.pid
-        )
-        is_idle_change = outgoing is None and incoming is None
-
         if incoming is not None:
             pc, registers = incoming.restore_context()
             incoming.pc = pc
             incoming.registers = dict(registers)
+        elapsed = time.perf_counter_ns() - start
 
-        if not is_first_dispatch and not is_same_process and not is_idle_change:
-            start = time.perf_counter_ns()
+        if is_switch:
             self._context_switches += 1
             self._simulated_ticks += self.context_switch_cost
-            elapsed = time.perf_counter_ns() - start
             self._last_real_ns = elapsed
             self._real_ns += elapsed
 
         self._current_pid = incoming_pid
+        if incoming_pid is not None:
+            self._last_pid = incoming_pid
         return incoming
 
     def switch(
@@ -151,6 +160,7 @@ class Dispatcher:
         self._real_ns = 0
         self._last_real_ns = 0
         self._current_pid = None
+        self._last_pid = None
 
     @staticmethod
     def _validate_pcb(pcb: PCB | None, name: str) -> None:
