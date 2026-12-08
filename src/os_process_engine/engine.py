@@ -185,6 +185,7 @@ class SimulationEngine:
         self._cs_remaining = 0
         self._ran_since_dispatch = True
         self._blocked: dict[int, int] = {}  # PID -> tick en que empezó a bloquearse
+        self._ready_since: dict[int, int] = {}  # PID -> tick en que entró a READY
         self._io_done: list[int] = []
         self._alerted: list[int] = []
         self._ticks: list[TickValue] = []
@@ -301,6 +302,7 @@ class SimulationEngine:
     # ------------------------------------------------------------------ pasos
     def _make_ready(self, pcb: PCB, now: int) -> None:
         self._states.transition(pcb, ProcessState.READY, tick=now)
+        self._ready_since[pcb.pid] = now
         self._scheduler.add(pcb, tick=now)
 
     def _wake_io(self, now: int) -> None:
@@ -336,6 +338,9 @@ class SimulationEngine:
         if selected is None:
             return
         pcb = self._pcbs[selected.pid]
+        ready_wait = now - self._ready_since.pop(pcb.pid)
+        if ready_wait > 0:
+            pcb.add_waiting_ticks(ready_wait)
         prev_switches = self._dispatcher.switch_count
         self._dispatcher.dispatch(self._last_pcb, pcb, tick=now)
         self._last_pcb = pcb
@@ -353,8 +358,6 @@ class SimulationEngine:
             self._running = pcb
 
     def _account_waiting(self) -> None:
-        for proc in self._scheduler.ready_queue():
-            self._pcbs[proc.pid].add_waiting_ticks(1)
         if self._incoming is not None:
             # Convención: el tiempo del cambio de contexto cuenta como espera del entrante.
             self._incoming.add_waiting_ticks(1)
