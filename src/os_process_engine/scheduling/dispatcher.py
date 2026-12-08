@@ -1,38 +1,14 @@
-"""Dispatcher: mecanismo de cambio de contexto entre procesos.
-
-Dueño: E2 Planificación (puesto E2-C).
-
-El planificador (``Scheduler``) decide *qué* proceso ejecuta; el dispatcher ejecuta esa
-decisión: guarda el contexto de CPU (PC y registros simulados) del proceso saliente en su
-PCB, carga el contexto del entrante y devuelve el costo del cambio en ticks simulados.
-
-Convenciones (acordadas con E5-B):
-    - **Primer despacho**: no hay proceso saliente, así que no hay cambio de contexto ni costo.
-    - **Mismo PID**: si vuelve a la CPU el mismo proceso que la ocupó por última vez (por
-      ejemplo, tras un periodo idle o al expirar su quantum sin competencia), su contexto
-      sigue cargado: no hay cambio ni costo.
-    - **Idle**: la CPU ociosa no cuenta como proceso; el siguiente despacho se compara con el
-      último proceso que ejecutó.
-    - **Sin doble conteo**: el costo se calcula una sola vez aquí; el motor lo reporta una vez
-      a ``MetricsCollector.record_context_switch``.
-    - El costo **simulado** (ticks) y el costo **real** medido con ``perf_counter_ns`` se
-      guardan por separado y nunca se mezclan.
-"""
+"""Despacho de CPU y medición del cambio de contexto."""
 
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass
-from time import perf_counter_ns
+import time
 
 from os_process_engine.core.pcb import PCB
-from os_process_engine.core.states import ProcessState
-
-log = logging.getLogger(__name__)
 
 
 class DispatcherError(Exception):
-    """Excepción base para errores del dispatcher."""
+    """Excepción base del dispatcher."""
 
 
 class DispatcherTypeError(DispatcherError, TypeError):
@@ -43,165 +19,152 @@ class DispatcherValueError(DispatcherError, ValueError):
     """Indica un valor inválido en una operación del dispatcher."""
 
 
-def _validate_non_negative_int(value: object, name: str) -> int:
-    """Valida que ``value`` sea un entero (no booleano) mayor o igual a cero."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise DispatcherTypeError(f"{name} debe ser un entero, se recibió {type(value).__name__}")
-    if value < 0:
-        raise DispatcherValueError(f"{name} no puede ser negativo (se recibió {value})")
-    return value
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class DispatchResult:
-    """Resultado de un despacho a CPU."""
-
-    outgoing_pid: int | None
-    """Último proceso que ocupó la CPU (``None`` en el primer despacho)."""
-    incoming_pid: int
-    """Proceso que pasa a ocupar la CPU."""
-    is_context_switch: bool
-    """``True`` si hubo cambio de contexto entre procesos distintos."""
-    cost_ticks: int
-    """Ticks simulados que la CPU dedica al cambio (0 si no hubo cambio)."""
-    real_ns: int
-    """Tiempo real medido al guardar y restaurar el contexto, en nanosegundos."""
-
-
 class Dispatcher:
-    """Guarda y restaura contextos de CPU y contabiliza el costo de los cambios."""
+    """Guarda/restaura contexto y contabiliza cambios de contexto reales y simulados."""
 
-    def __init__(self, context_switch_ticks: int = 0) -> None:
-        """Crea el dispatcher.
-
-        Args:
-            context_switch_ticks: Costo simulado de cada cambio de contexto, en ticks.
-
-        Raises:
-            DispatcherTypeError: si el costo no es un entero.
-            DispatcherValueError: si el costo es negativo.
-        """
-        self._cost = _validate_non_negative_int(context_switch_ticks, "context_switch_ticks")
-        self._current: PCB | None = None
-        self._cpu_registers: dict[str, int] = {}
-        self._switch_count = 0
-        self._switch_ticks = 0
+    def __init__(
+        self,
+        context_switch_cost: int = 0,
+        *,
+        cs_cost: int | None = None,
+    ) -> None:
+        if cs_cost is not None:
+            if context_switch_cost != 0:
+                raise DispatcherValueError("use context_switch_cost o cs_cost, no ambos argumentos")
+            context_switch_cost = cs_cost
+        self.context_switch_cost = self._validate_ticks(context_switch_cost)
+        self._context_switches = 0
+        self._simulated_ticks = 0
         self._real_ns = 0
+        self._last_real_ns = 0
+        self._current_pid: int | None = None
 
     @property
-    def context_switch_ticks(self) -> int:
-        """Costo simulado de un cambio de contexto, en ticks."""
-        return self._cost
+    def cs_cost(self) -> int:
+        """Alias compatible con la nomenclatura ``cs_cost`` usada en el proyecto."""
+        return self.context_switch_cost
 
     @property
-    def last_pid(self) -> int | None:
-        """PID del último proceso cargado en la CPU, o ``None`` si nunca hubo despacho."""
-        return self._current.pid if self._current is not None else None
-
-    @property
-    def cpu_registers(self) -> dict[str, int]:
-        """Copia de los registros simulados cargados actualmente en la CPU."""
-        return dict(self._cpu_registers)
+    def context_switches(self) -> int:
+        """Cantidad de cambios entre PIDs diferentes."""
+        return self._context_switches
 
     @property
     def switch_count(self) -> int:
-        """Cantidad de cambios de contexto realizados."""
-        return self._switch_count
+        """Alias de ``context_switches``."""
+        return self._context_switches
 
     @property
-    def total_switch_ticks(self) -> int:
-        """Ticks simulados acumulados en cambios de contexto."""
-        return self._switch_ticks
+    def simulated_ticks(self) -> int:
+        """Suma acumulada del costo simulado de cambios de contexto."""
+        return self._simulated_ticks
 
     @property
-    def total_real_ns(self) -> int:
-        """Nanosegundos reales acumulados guardando y restaurando contextos."""
+    def total_context_switch_ticks(self) -> int:
+        """Alias de ``simulated_ticks``."""
+        return self._simulated_ticks
+
+    @property
+    def real_switch_ns(self) -> int:
+        """Suma acumulada del costo real medido en nanosegundos."""
         return self._real_ns
 
-    def dispatch(self, incoming: PCB, tick: int = 0) -> DispatchResult:
-        """Carga ``incoming`` en la CPU y devuelve el costo del despacho.
+    @property
+    def last_real_switch_ns(self) -> int:
+        """Duración real del último cambio medido en nanosegundos."""
+        return self._last_real_ns
 
-        No cambia el estado del proceso ni avanza el reloj: eso lo hace el motor (E5-B).
+    @property
+    def current_pid(self) -> int | None:
+        """PID que actualmente ocupa la CPU, o ``None`` si está ociosa."""
+        return self._current_pid
 
-        Raises:
-            DispatcherTypeError: si ``incoming`` no es un ``PCB`` o ``tick`` no es entero.
-            DispatcherValueError: si ``tick`` es negativo o ``incoming`` ya terminó.
+    def dispatch(
+        self,
+        outgoing: PCB | None,
+        incoming: PCB | None = None,
+        tick: int = 0,
+    ) -> PCB | None:
+        """Despacha ``incoming`` y guarda el contexto de ``outgoing``.
+
+        El primer despacho no cuenta como cambio de contexto. Tampoco cuenta cuando
+        el mismo PID vuelve a ocupar la CPU. Solo los cambios entre PIDs diferentes
+        suman costo simulado y real.
         """
-        if not isinstance(incoming, PCB):
-            raise DispatcherTypeError(
-                f"incoming debe ser un PCB, se recibió {type(incoming).__name__}"
-            )
-        validated_tick = _validate_non_negative_int(tick, "tick")
-        if incoming.state is ProcessState.TERMINATED:
-            raise DispatcherValueError(
-                f"PID {incoming.pid}: no se puede despachar un proceso TERMINATED"
-            )
+        tick = self._validate_ticks(tick)
+        self._validate_pcb(outgoing, "outgoing")
+        self._validate_pcb(incoming, "incoming")
 
-        outgoing = self._current
-        outgoing_pid = outgoing.pid if outgoing is not None else None
+        if outgoing is not None:
+            outgoing.save_context(outgoing.pc, outgoing.registers)
 
-        if outgoing is not None and outgoing.pid == incoming.pid:
-            # Mismo proceso: su contexto sigue cargado en la CPU.
-            return DispatchResult(
-                outgoing_pid=outgoing_pid,
-                incoming_pid=incoming.pid,
-                is_context_switch=False,
-                cost_ticks=0,
-                real_ns=0,
-            )
-
-        start = perf_counter_ns()
-        if outgoing is not None and outgoing.state is not ProcessState.TERMINATED:
-            outgoing.save_context(outgoing.pc, self._cpu_registers)
-        _, registers = incoming.restore_context()
-        self._cpu_registers = registers
-        self._current = incoming
-        real_ns = perf_counter_ns() - start
-
-        is_switch = outgoing is not None
-        cost = self._cost if is_switch else 0
-        if is_switch:
-            self._switch_count += 1
-            self._switch_ticks += cost
-            self._real_ns += real_ns
-            log.debug(
-                "Cambio de contexto PID %s -> PID %d (costo=%d ticks, real=%d ns)",
-                outgoing_pid,
-                incoming.pid,
-                cost,
-                real_ns,
-                extra={"tick": validated_tick},
-            )
-        else:
-            log.debug("Primer despacho: PID %d", incoming.pid, extra={"tick": validated_tick})
-
-        return DispatchResult(
-            outgoing_pid=outgoing_pid,
-            incoming_pid=incoming.pid,
-            is_context_switch=is_switch,
-            cost_ticks=cost,
-            real_ns=real_ns if is_switch else 0,
+        incoming_pid = incoming.pid if incoming is not None else None
+        is_first_dispatch = outgoing is None and self._current_pid is None
+        is_same_process = (
+            outgoing is not None and incoming is not None and outgoing.pid == incoming.pid
         )
+        is_idle_change = outgoing is None and incoming is None
 
-    def write_register(self, name: str, value: int) -> None:
-        """Modifica un registro simulado de la CPU (lo usa el proceso en ejecución).
+        if incoming is not None:
+            pc, registers = incoming.restore_context()
+            incoming.pc = pc
+            incoming.registers = dict(registers)
 
-        Raises:
-            DispatcherValueError: si ``name`` está vacío.
-            DispatcherTypeError: si ``value`` no es entero.
-        """
-        if not isinstance(name, str) or not name.strip():
-            raise DispatcherValueError("El nombre del registro debe ser una cadena no vacía")
+        if not is_first_dispatch and not is_same_process and not is_idle_change:
+            start = time.perf_counter_ns()
+            self._context_switches += 1
+            self._simulated_ticks += self.context_switch_cost
+            elapsed = time.perf_counter_ns() - start
+            self._last_real_ns = elapsed
+            self._real_ns += elapsed
+
+        self._current_pid = incoming_pid
+        return incoming
+
+    def switch(
+        self,
+        outgoing: PCB | None,
+        incoming: PCB | None = None,
+        tick: int = 0,
+    ) -> PCB | None:
+        """Alias explícito de ``dispatch``."""
+        return self.dispatch(outgoing, incoming, tick=tick)
+
+    def save_context(self, pcb: PCB) -> tuple[int, dict[str, int]]:
+        """Guarda una copia del contexto actual del PCB."""
+        self._validate_pcb(pcb, "pcb")
+        pcb.save_context(pcb.pc, pcb.registers)
+        return pcb.pc, dict(pcb.registers)
+
+    def restore_context(self, pcb: PCB) -> tuple[int, dict[str, int]]:
+        """Restaura una copia del contexto guardado en el PCB."""
+        self._validate_pcb(pcb, "pcb")
+        pc, registers = pcb.restore_context()
+        pcb.pc = pc
+        pcb.registers = dict(registers)
+        return pc, dict(pcb.registers)
+
+    def reset_counts(self) -> None:
+        """Reinicia contadores conservando el costo configurado."""
+        self._context_switches = 0
+        self._simulated_ticks = 0
+        self._real_ns = 0
+        self._last_real_ns = 0
+        self._current_pid = None
+
+    @staticmethod
+    def _validate_pcb(pcb: PCB | None, name: str) -> None:
+        if pcb is not None and not isinstance(pcb, PCB):
+            raise DispatcherTypeError(
+                f"{name} debe ser PCB o None, se recibió {type(pcb).__name__}"
+            )
+
+    @staticmethod
+    def _validate_ticks(value: object) -> int:
         if isinstance(value, bool) or not isinstance(value, int):
             raise DispatcherTypeError(
-                f"El valor del registro debe ser un entero, se recibió {type(value).__name__}"
+                f"el costo o tick debe ser entero, se recibió {type(value).__name__}"
             )
-        self._cpu_registers[name] = value
-
-    def reset(self) -> None:
-        """Vacía la CPU y reinicia los contadores (para empezar otra simulación)."""
-        self._current = None
-        self._cpu_registers = {}
-        self._switch_count = 0
-        self._switch_ticks = 0
-        self._real_ns = 0
+        if value < 0:
+            raise DispatcherValueError("el costo o tick no puede ser negativo")
+        return value

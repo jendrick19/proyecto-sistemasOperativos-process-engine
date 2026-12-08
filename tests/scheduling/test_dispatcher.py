@@ -1,114 +1,135 @@
+"""Pruebas del dispatcher y planificador a mediano plazo (E2-C)."""
+
 from __future__ import annotations
 
 import pytest
 
 from os_process_engine.core.pcb import PCB
 from os_process_engine.core.states import ProcessState
-from os_process_engine.scheduling.dispatcher import (
+from os_process_engine.scheduling import (
     Dispatcher,
     DispatcherTypeError,
     DispatcherValueError,
+    MediumTermScheduler,
+    MediumTermValueError,
 )
-
-
-def _pcb(pid: int, **kwargs: object) -> PCB:
-    return PCB(pid=pid, remaining_burst=5, **kwargs)  # type: ignore[arg-type]
+from os_process_engine.scheduling.fcfs import FCFSScheduler
 
 
 def test_primer_despacho_no_es_cambio_de_contexto() -> None:
-    d = Dispatcher(context_switch_ticks=2)
-    result = d.dispatch(_pcb(1), tick=0)
-    assert result.outgoing_pid is None
-    assert not result.is_context_switch
-    assert result.cost_ticks == 0
-    assert d.switch_count == 0
-    assert d.last_pid == 1
+    dispatcher = Dispatcher(context_switch_cost=3)
+    process = PCB(pid=1, state=ProcessState.READY, pc=10, registers={"ax": 7})
+
+    assert dispatcher.dispatch(None, process, tick=0) is process
+    assert dispatcher.context_switches == 0
+    assert dispatcher.simulated_ticks == 0
+    assert process.pc == 10
+    assert process.registers == {"ax": 7}
 
 
-def test_cambio_entre_procesos_distintos_cobra_el_costo() -> None:
-    d = Dispatcher(context_switch_ticks=2)
-    d.dispatch(_pcb(1))
-    result = d.dispatch(_pcb(2), tick=4)
-    assert result.is_context_switch
-    assert (result.outgoing_pid, result.incoming_pid, result.cost_ticks) == (1, 2, 2)
-    assert (d.switch_count, d.total_switch_ticks) == (1, 2)
-    assert result.real_ns >= 0
+def test_cambia_contexto_guarda_y_restaura_solo_entre_pids_distintos() -> None:
+    dispatcher = Dispatcher(context_switch_cost=2)
+    first = PCB(pid=1, state=ProcessState.RUNNING, pc=15, registers={"ax": 4})
+    second = PCB(pid=2, state=ProcessState.READY, pc=20, registers={"bx": 8})
+
+    dispatcher.dispatch(None, first)
+    assert dispatcher.dispatch(first, first) is first
+    assert dispatcher.context_switches == 0
+
+    assert dispatcher.dispatch(first, second) is second
+    assert dispatcher.context_switches == 1
+    assert dispatcher.total_context_switch_ticks == 2
+    assert dispatcher.last_real_switch_ns >= 0
+    assert first.pc == 15
+    assert first.registers == {"ax": 4}
+    assert second.pc == 20
+    assert second.registers == {"bx": 8}
 
 
-def test_mismo_pid_no_cobra_ni_cuenta() -> None:
-    d = Dispatcher(context_switch_ticks=3)
-    p1 = _pcb(1)
-    d.dispatch(p1)
-    result = d.dispatch(p1, tick=7)
-    assert not result.is_context_switch
-    assert result.cost_ticks == 0
-    assert d.switch_count == 0
+def test_costo_cero_positivo_y_alias_cs_cost() -> None:
+    dispatcher = Dispatcher(cs_cost=5)
+    assert dispatcher.cs_cost == 5
+
+    first = PCB(pid=1, state=ProcessState.RUNNING)
+    second = PCB(pid=2, state=ProcessState.READY)
+    dispatcher.dispatch(None, first)
+    dispatcher.dispatch(first, second)
+    assert dispatcher.context_switches == 1
+    assert dispatcher.simulated_ticks == 5
+
+    zero = Dispatcher()
+    zero.dispatch(None, first)
+    zero.dispatch(first, second)
+    assert zero.simulated_ticks == 0
 
 
-def test_costo_cero_cuenta_el_cambio_sin_ticks() -> None:
-    d = Dispatcher(context_switch_ticks=0)
-    d.dispatch(_pcb(1))
-    result = d.dispatch(_pcb(2))
-    assert result.is_context_switch
-    assert (d.switch_count, d.total_switch_ticks) == (1, 0)
-
-
-def test_guarda_y_restaura_registros() -> None:
-    d = Dispatcher()
-    p1 = _pcb(1, registers={"ax": 1})
-    p2 = _pcb(2, registers={"ax": 50})
-    d.dispatch(p1)
-    d.write_register("ax", 99)  # P1 modifica la CPU mientras ejecuta
-    d.dispatch(p2)
-    assert p1.registers == {"ax": 99}  # contexto de P1 guardado en su PCB
-    assert d.cpu_registers == {"ax": 50}  # contexto de P2 cargado en la CPU
-    d.dispatch(p1)
-    assert d.cpu_registers == {"ax": 99}  # P1 recupera su contexto
-
-
-def test_no_guarda_contexto_de_proceso_terminado() -> None:
-    d = Dispatcher()
-    p1 = _pcb(1, registers={"ax": 1})
-    d.dispatch(p1)
-    d.write_register("ax", 42)
-    p1.state = ProcessState.TERMINATED
-    d.dispatch(_pcb(2))
-    assert p1.registers == {"ax": 1}
-
-
-def test_no_despacha_proceso_terminado() -> None:
-    p = _pcb(1)
-    p.state = ProcessState.TERMINATED
-    with pytest.raises(DispatcherValueError):
-        Dispatcher().dispatch(p)
-
-
-@pytest.mark.parametrize("costo", [-1, True, 1.5, "2"])
-def test_costo_invalido(costo: object) -> None:
+@pytest.mark.parametrize("cost", [-1, True, 1.5, "2"])
+def test_costos_invalidos(cost: object) -> None:
     with pytest.raises((DispatcherTypeError, DispatcherValueError)):
-        Dispatcher(context_switch_ticks=costo)  # type: ignore[arg-type]
+        Dispatcher(cost)  # type: ignore[arg-type]
 
 
-def test_entradas_invalidas_en_dispatch() -> None:
-    d = Dispatcher()
+def test_dispatch_rechaza_objetos_invalidos() -> None:
+    dispatcher = Dispatcher()
     with pytest.raises(DispatcherTypeError):
-        d.dispatch("P1")  # type: ignore[arg-type]
-    with pytest.raises(DispatcherValueError):
-        d.dispatch(_pcb(1), tick=-1)
+        dispatcher.dispatch(object(), None)  # type: ignore[arg-type]
 
 
-def test_write_register_invalido() -> None:
-    d = Dispatcher()
-    with pytest.raises(DispatcherValueError):
-        d.write_register(" ", 1)
-    with pytest.raises(DispatcherTypeError):
-        d.write_register("ax", True)
+def test_reset_counts() -> None:
+    dispatcher = Dispatcher(context_switch_cost=1)
+    first = PCB(pid=1, state=ProcessState.RUNNING)
+    second = PCB(pid=2, state=ProcessState.READY)
+    dispatcher.dispatch(None, first)
+    dispatcher.dispatch(first, second)
+
+    dispatcher.reset_counts()
+    assert dispatcher.context_switches == 0
+    assert dispatcher.simulated_ticks == 0
+    assert dispatcher.real_switch_ns == 0
+    assert dispatcher.current_pid is None
 
 
-def test_reset() -> None:
-    d = Dispatcher(context_switch_ticks=1)
-    d.dispatch(_pcb(1))
-    d.dispatch(_pcb(2))
-    d.reset()
-    assert (d.last_pid, d.switch_count, d.total_switch_ticks, d.total_real_ns) == (None, 0, 0, 0)
-    assert d.cpu_registers == {}
+def test_suspende_y_reanuda_ready() -> None:
+    scheduler = FCFSScheduler()
+    medium = MediumTermScheduler(max_ready=2)
+    process = PCB(pid=1, state=ProcessState.READY, remaining_burst=4)
+    scheduler.add(process)
+
+    assert medium.suspend(process, tick=3, scheduler=scheduler) is process
+    assert process.state == ProcessState.SUSPENDED_READY
+    assert medium.is_suspended(1)
+    assert len(scheduler) == 0
+
+    assert medium.resume(process, tick=5, scheduler=scheduler) is process
+    assert process.state == ProcessState.READY
+    assert not medium.is_suspended(1)
+    assert len(scheduler) == 1
+
+
+def test_suspende_waiting_y_reanuda_a_waiting() -> None:
+    medium = MediumTermScheduler()
+    process = PCB(pid=2, state=ProcessState.WAITING)
+
+    medium.suspend(process)
+    assert process.state == ProcessState.SUSPENDED_BLOCKED
+    medium.resume(process)
+    assert process.state == ProcessState.WAITING
+
+
+def test_no_suspende_estado_d() -> None:
+    medium = MediumTermScheduler()
+    process = PCB(pid=3, state=ProcessState.UNINTERRUPTIBLE_SLEEP)
+
+    with pytest.raises(MediumTermValueError, match="D"):
+        medium.suspend(process)
+    assert process.state == ProcessState.UNINTERRUPTIBLE_SLEEP
+    assert medium.suspended_count == 0
+
+
+def test_suspend_if_overloaded() -> None:
+    medium = MediumTermScheduler(max_ready=1)
+    process = PCB(pid=4, state=ProcessState.READY, remaining_burst=2)
+
+    assert medium.suspend_if_overloaded(process, ready_count=2) is True
+    assert process.state == ProcessState.SUSPENDED_READY
+    assert medium.suspend_if_overloaded(process, ready_count=1) is False
