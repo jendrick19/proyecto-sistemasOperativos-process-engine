@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from multiprocessing import Process
+from multiprocessing import Process, get_context
 
 import pytest
 
@@ -17,16 +17,21 @@ from os_process_engine.ipc.pipe_channel import (
 
 
 def _worker_echo(endpoint: PipeEndpoint) -> None:
-    """Proceso hijo que recibe un mensaje y responde con confirmación ACK."""
+    """Proceso hijo que confirma su inicio y responde con ACK."""
     with endpoint:
-        incoming = endpoint.receive(timeout=2.0)
+        endpoint.send("READY")
+
+        incoming = endpoint.receive(timeout=5.0)
+
         assert isinstance(incoming, PipeMessage)
         assert isinstance(incoming.payload, str)
+
         reply = PipeMessage(
             sender_pid=os.getpid(),
             kind="ACK",
             payload=f"recibido:{incoming.payload}",
         )
+
         endpoint.send(reply)
 
 
@@ -36,29 +41,56 @@ def _worker_send_and_exit(endpoint: PipeEndpoint, text: str) -> None:
         endpoint.send(text)
 
 
-@pytest.mark.timeout(5)
+@pytest.mark.timeout(30)
 def test_pipe_channel_ipc_real_entre_procesos() -> None:
-    """Verifica comunicación bidireccional real entre proceso padre e hijo en Windows."""
+    """Verifica el intercambio real bajo spawn, separando arranque y respuesta."""
     with PipeChannel(duplex=True) as channel:
         assert channel.duplex is True
         assert channel.parent.name == "parent"
         assert channel.child.name == "child"
 
-        proc = Process(target=_worker_echo, args=(channel.child,))
+        ctx = get_context("spawn")
+        proc = ctx.Process(
+            target=_worker_echo,
+            args=(channel.child,),
+        )
         proc.start()
-        # El padre cierra su referencia al extremo hijo (buena práctica POSIX/Windows)
-        channel.child.close()
 
-        msg = PipeMessage(sender_pid=os.getpid(), kind="DATA", payload="hola_kernel")
-        channel.parent.send(msg)
-        assert channel.parent.has_data(timeout=2.0) is True
-        response = channel.parent.receive(timeout=2.0)
+        try:
+            channel.child.close()
 
-        proc.join(timeout=2.0)
-        assert proc.exitcode == 0
-        assert isinstance(response, PipeMessage)
-        assert response.kind == "ACK"
-        assert response.payload == "recibido:hola_kernel"
+            assert channel.parent.receive(timeout=10.0) == "READY"
+
+            msg = PipeMessage(
+                sender_pid=os.getpid(),
+                kind="DATA",
+                payload="hola_kernel",
+            )
+
+            channel.parent.send(msg)
+
+            assert channel.parent.has_data(timeout=5.0) is True
+
+            response = channel.parent.receive(timeout=2.0)
+
+            proc.join(timeout=3.0)
+
+            assert proc.exitcode == 0
+            assert isinstance(response, PipeMessage)
+            assert response.kind == "ACK"
+            assert response.payload == "recibido:hola_kernel"
+
+        finally:
+            if proc.is_alive():
+                proc.terminate()
+                proc.join(timeout=2.0)
+
+            if proc.is_alive():
+                proc.kill()
+                proc.join(timeout=2.0)
+
+            if not proc.is_alive():
+                proc.close()
 
 
 @pytest.mark.timeout(5)
