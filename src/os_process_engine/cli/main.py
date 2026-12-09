@@ -111,6 +111,7 @@ def version() -> None:
 
 @app.command()
 def run(  # noqa: PLR0913 - opciones explícitas de la CLI Typer
+    *,
     algo: Annotated[
         str, typer.Option("--algo", help="Algoritmo: fcfs, sjf, srtf, priority, rr, mlfq.")
     ] = "rr",
@@ -351,6 +352,7 @@ def ipc_demo(
 
 @app.command()
 def stress(  # noqa: PLR0913 - opciones explícitas de la CLI Typer
+    *,
     count: Annotated[int, typer.Option("--count", help="Cantidad de procesos a generar.")] = 500,
     kind: Annotated[
         str,
