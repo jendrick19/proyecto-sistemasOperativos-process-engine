@@ -1,7 +1,7 @@
 # Guía de Integración — Puesto E5-B (Motor de Simulación)
 
 - **Escuadra:** E5 Integración (`engine.py`, `tests/integration/`, `docs/`)
-- **Rama:** `feat/e5b-motor-e2c-dispatcher`
+- **Rama original de desarrollo:** `feat/e5b-motor-e2c-dispatcher`
 - **Módulo principal:** `src/os_process_engine/engine.py`
 - **Dependencia adelantada en esta rama:** `src/os_process_engine/scheduling/dispatcher.py` (E2-C)
 
@@ -24,6 +24,9 @@
   - `engine.blocked_pids -> tuple[int, ...]`
   - `engine.process(pid: int) -> PCB`
   - `engine.suspended_pids -> tuple[int, ...]`
+  - `engine.cpu_mode -> CPUMode`
+  - `engine.mode_switches -> int`
+  - `engine.last_mode_transition -> ModeTransitionRecord | None`
 
 ### Resultado (`SimulationResult`)
 Compatible directo con E4-C (`metrics/report.py` y `metrics/charts.py`):
@@ -33,6 +36,7 @@ Compatible directo con E4-C (`metrics/report.py` y `metrics/charts.py`):
 - `processes: tuple[PCB, ...]`
 - `context_switches: int`, `preemptions: int`, `context_switch_real_ns: int`, `d_state_alerts: tuple[int, ...]`
 - `suspended_ready_ticks: tuple[tuple[int, int], ...]`
+- `mode_transitions: tuple[ModeTransitionRecord, ...]`
 
 ## 2. Convenciones temporales y de estado
 1. **Orden del tick `[t, t + 1)`:** fin de E/S -> llegadas -> reanudación de suspendidos -> desalojo -> despacho -> reanudación de suspendidos -> espera en READY -> ejecución de 1 tick (`CPU`, `CS` o `IDLE`) -> `scheduler.on_tick` y avance de E/S -> avance de `Clock` -> fin de cambio de contexto / fin de ráfaga / watchdog estado D.
@@ -42,8 +46,8 @@ Compatible directo con E4-C (`metrics/report.py` y `metrics/charts.py`):
 
 ## 3. Pendiente de coordinación con otros puestos
 
-- **E1-C (`cpu_mode.py` / `syscalls.py`):** módulos integrados en `main` y validaciones corregidas mediante PR #16. Pendiente su integración funcional con `SimulationEngine`.
-- **E3 (`ipc/`):** subsistema operativo mediante `ipc-demo`. Bloqueo con cargas masivas corregido mediante PR #17. Pendiente confirmar si el alcance del proyecto requiere un enlace adicional con el motor.
+- **E1-C (`cpu_mode.py` / `syscalls.py`):** READ y EXIT integradas funcionalmente con SimulationEngine. Las demás syscalls están implementadas y probadas en el módulo E1-C, pero no se ejecutan automáticamente dentro de las cargas del motor.
+- **E3 (`ipc/`):** subsistema operativo mediante `ipc-demo`. Bloqueo con cargas masivas corregido mediante PR #17 y sincronización de IPC reforzada mediante PR #19. Pendiente confirmar si el enunciado requiere un enlace adicional con el motor.
 
 ## 4. Integración del planificador a mediano plazo
 
@@ -82,3 +86,37 @@ La política se encuentra desactivada por defecto. Es compatible con los seis al
 Esta integración modela la suspensión lógica de procesos READY. No realiza intercambio físico de memoria a disco ni suspensión automática de procesos bloqueados por E/S.
 
 El tiempo de suspensión se muestra en un reporte independiente de la CLI y no se incorpora a los CSV tradicionales ni a las gráficas comparativas de E4.
+
+## 5. Integración de llamadas al sistema y modos de CPU
+
+SimulationEngine utiliza CPUContext y SyscallHandler para ejecutar las llamadas al sistema READ y EXIT, reutilizando la misma tabla de procesos y máquina de estados.
+
+### Funcionamiento
+
+- READ: representa una solicitud de E/S al finalizar una ráfaga de CPU.
+- EXIT: finaliza el proceso después de completar su última ráfaga.
+- Cada llamada registra las transiciones USER → KERNEL → USER.
+- READ admite bloqueo normal y bloqueo ininterrumpible en estado D.
+- Las transiciones conservan el PID, tick y motivo del cambio de modo.
+
+### Visualización
+
+El dashboard muestra el modo actual, la cantidad de cambios de modo y la última transición registrada.
+
+Para consultar el historial completo:
+
+```powershell
+osengine run --algo rr --scenario rr_quantum --quantum 4 --show-syscalls
+```
+
+### Convenciones temporales
+
+Las syscalls no agregan ticks adicionales al modelo de simulación. Los cambios de modo se registran como eventos instantáneos en el límite del tick.
+
+Un cambio de modo no equivale a un cambio de contexto entre procesos. Ambos indicadores se mantienen separados.
+
+### Alcance
+
+READ y EXIT se ejecutan automáticamente desde el motor. FORK, EXEC, WAIT, KILL y WRITE permanecen disponibles en SyscallHandler, con pruebas independientes.
+
+La integración conserva los resultados de planificación, los tiempos de E/S, las métricas de rendimiento y el funcionamiento del watchdog del estado D.

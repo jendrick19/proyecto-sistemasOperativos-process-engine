@@ -45,10 +45,23 @@ def build_dashboard_view(
         f"Planificador: [bold cyan]{scheduler_name}[/]  |  "
         f"Tick: [bold]{engine.now}[/]  |  "
         f"CPU: {cpu_text}\n"
+        f"Modo CPU: [bold]{engine.cpu_mode.value}[/]  |  "
+        f"Cambios de modo: [bold]{engine.mode_switches}[/]\n"
         f"Cola READY: [cyan]{ready_str}[/]  |  "
         f"Bloqueados E/S: [yellow]{blocked_str}[/]\n"
         f"Suspendidos: [magenta]{suspended_str}[/]"
     )
+
+    last = engine.last_mode_transition
+
+    if last is None:
+        header.append("\nÚltima transición: ninguna")
+    else:
+        header.append(
+            f"\nÚltima transición: {last.from_mode.value} -> "
+            f"{last.to_mode.value} | {last.reason} | "
+            f"PID {last.pid} | Tick {last.tick}"
+        )
 
     table = Table(expand=True, header_style="bold cyan")
     table.add_column("PID", justify="right")

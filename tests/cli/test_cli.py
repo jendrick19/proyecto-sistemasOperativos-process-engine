@@ -212,3 +212,82 @@ def test_dashboard_shows_suspended_processes() -> None:
 
     assert "Suspendidos: P3" in rendered
     assert "SUSPENDED_READY" in rendered
+
+
+def test_cli_shows_syscall_history() -> None:
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "--algo",
+            "rr",
+            "--scenario",
+            "rr_quantum",
+            "--quantum",
+            "4",
+            "--show-syscalls",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Cambios de modo: 12" in result.output
+    assert "Historial de transiciones USER/KERNEL" in result.output
+    assert "syscall:read" in result.output
+    assert "return:read" in result.output
+    assert "syscall:exit" in result.output
+    assert "return:exit" in result.output
+
+
+def test_cli_syscall_history_disabled_by_default() -> None:
+    result = runner.invoke(
+        app,
+        ["run", "--algo", "fcfs", "--scenario", "convoy"],
+    )
+
+    assert result.exit_code == 0
+    assert "Cambios de modo: 6" in result.output
+    assert "Historial de transiciones USER/KERNEL" not in result.output
+
+
+def test_dashboard_shows_cpu_mode_and_last_transition() -> None:
+    specs = (
+        ProcessSpec(
+            pid=1,
+            arrival_tick=0,
+            cpu_bursts=(2, 1),
+            io_bursts=(3,),
+        ),
+    )
+
+    engine = SimulationEngine(FCFSScheduler(), specs)
+
+    output = StringIO()
+    console = Console(
+        file=output,
+        width=120,
+        color_system=None,
+    )
+
+    console.print(build_dashboard_view(engine, "FCFS", [1]))
+
+    initial = output.getvalue()
+
+    assert "Modo CPU: USER" in initial
+    assert "Cambios de modo: 0" in initial
+    assert "Última transición: ninguna" in initial
+
+    engine.step()
+    engine.step()
+
+    output.seek(0)
+    output.truncate(0)
+
+    console.print(build_dashboard_view(engine, "FCFS", [1]))
+
+    rendered = output.getvalue()
+
+    assert "Modo CPU: USER" in rendered
+    assert "Cambios de modo: 2" in rendered
+    assert "KERNEL -> USER" in rendered
+    assert "return:read" in rendered
+    assert "WAITING" in rendered

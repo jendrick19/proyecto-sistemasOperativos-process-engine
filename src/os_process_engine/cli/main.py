@@ -149,6 +149,13 @@ def run(  # noqa: PLR0913 - opciones explícitas de la CLI Typer
             help="Límite de la cola READY; activa la suspensión.",
         ),
     ] = None,
+    show_syscalls: Annotated[
+        bool,
+        typer.Option(
+            "--show-syscalls",
+            help="Muestra el historial de transiciones USER/KERNEL.",
+        ),
+    ] = False,
     live: Annotated[
         bool,
         typer.Option("--live/--no-live", help="Muestra el dashboard Rich en vivo."),
@@ -203,6 +210,31 @@ def run(  # noqa: PLR0913 - opciones explícitas de la CLI Typer
         f"Desalojos: [bold]{result.preemptions}[/]  |  "
         f"Costo real CS: [bold]{result.context_switch_real_ns} ns[/]"
     )
+
+    _console.print(f"Cambios de modo: [bold]{len(result.mode_transitions)}[/]")
+
+    if show_syscalls:
+        transitions = Table(
+            title="Historial de transiciones USER/KERNEL",
+            header_style="bold cyan",
+        )
+
+        transitions.add_column("Tick", justify="right")
+        transitions.add_column("PID", justify="right")
+        transitions.add_column("Desde")
+        transitions.add_column("Hasta")
+        transitions.add_column("Motivo")
+
+        for event in result.mode_transitions:
+            transitions.add_row(
+                str(event.tick),
+                str(event.pid),
+                event.from_mode.value,
+                event.to_mode.value,
+                event.reason,
+            )
+
+        _console.print(transitions)
 
     if max_ready is not None:
         suspension = Table(title="Suspensión a mediano plazo")

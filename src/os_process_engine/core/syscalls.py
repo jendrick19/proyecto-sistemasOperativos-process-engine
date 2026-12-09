@@ -52,6 +52,8 @@ class SyscallRequest:
     signal: str = "SIGTERM"
     io_ticks: int = 1
     data: str = ""
+    uninterruptible_io: bool = False
+    """Indica si READ debe bloquear el proceso en estado D."""
 
 
 @dataclass(slots=True)
@@ -257,7 +259,13 @@ class SyscallHandler:
             pcb.schedule_io(req.io_ticks)
 
             if pcb.state is ProcessState.RUNNING:
-                self.state_machine.transition(pcb, ProcessState.WAITING, tick=req.tick)
+                target = (
+                    ProcessState.UNINTERRUPTIBLE_SLEEP
+                    if req.uninterruptible_io
+                    else ProcessState.WAITING
+                )
+
+                self.state_machine.transition(pcb, target, tick=req.tick)
 
         self.io_log.append((pcb.pid, "read", f"ticks={req.io_ticks}"))
 
@@ -265,7 +273,11 @@ class SyscallHandler:
             syscall=SyscallName.READ,
             caller_pid=pcb.pid,
             return_value=0,
-            blocked=pcb.state is ProcessState.WAITING,
+            blocked=pcb.state
+            in (
+                ProcessState.WAITING,
+                ProcessState.UNINTERRUPTIBLE_SLEEP,
+            ),
             detail=f"read solicitado por PID={pcb.pid} (io_ticks={req.io_ticks})",
         )
 
