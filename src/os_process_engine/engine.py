@@ -45,10 +45,20 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from os_process_engine.core.clock import Clock
+from os_process_engine.core.cpu_mode import (
+    CPUContext,
+    CPUMode,
+    ModeTransitionRecord,
+)
 from os_process_engine.core.pcb import PCB
 from os_process_engine.core.process_table import ProcessTable
 from os_process_engine.core.state_machine import StateMachine
 from os_process_engine.core.states import ProcessState
+from os_process_engine.core.syscalls import (
+    SyscallHandler,
+    SyscallName,
+    SyscallRequest,
+)
 from os_process_engine.metrics.collector import MetricsCollector, ProcessMetrics, SystemMetrics
 from os_process_engine.metrics.timeline import ExecutionInterval, TickValue, timeline_from_ticks
 from os_process_engine.scheduling.base import Scheduler
@@ -89,6 +99,8 @@ class SimulationResult:
     """PID sobre los que el watchdog alertó por espera prolongada en estado D."""
     suspended_ready_ticks: tuple[tuple[int, int], ...] = ()
     """Pares (PID, ticks en SUSPENDED_READY), separados de la espera en READY."""
+    mode_transitions: tuple[ModeTransitionRecord, ...] = ()
+    """Historial de transiciones entre modo usuario y kernel."""
 
 
 def _validate_int(value: object, name: str, *, minimum: int) -> int:
@@ -176,6 +188,13 @@ class SimulationEngine:
         self._suspended_ticks: dict[int, int] = {}
 
         self._table = ProcessTable(state_machine=self._states)
+        self._cpu = CPUContext()
+
+        self._syscalls = SyscallHandler(
+            cpu=self._cpu,
+            process_table=self._table,
+            state_machine=self._states,
+        )
         self._collector = MetricsCollector()
         self._dispatcher = Dispatcher(
             _validate_int(context_switch_ticks, "context_switch_ticks", minimum=0)
@@ -260,6 +279,21 @@ class SimulationEngine:
         """PID suspendidos, en orden FIFO de suspensión."""
         return tuple(self._suspended_since)
 
+    @property
+    def cpu_mode(self) -> CPUMode:
+        """Modo actual del contexto de CPU."""
+        return self._cpu.mode
+
+    @property
+    def mode_switches(self) -> int:
+        """Cantidad de cambios entre modo usuario y kernel."""
+        return self._cpu.mode_switches
+
+    @property
+    def last_mode_transition(self) -> ModeTransitionRecord | None:
+        """Devuelve la última transición de modo registrada."""
+        return self._cpu.history[-1] if self._cpu.history else None
+
     def process(self, pid: int) -> PCB:
         """Devuelve el PCB de ``pid`` (para el dashboard de E5-C)."""
         return self._pcbs[pid]
@@ -327,6 +361,7 @@ class SimulationEngine:
             context_switch_real_ns=self._dispatcher.real_switch_ns,
             d_state_alerts=tuple(self._alerted),
             suspended_ready_ticks=tuple(sorted(self._suspended_ticks.items())),
+            mode_transitions=tuple(self._cpu.history),
         )
 
     # ------------------------------------------------------------------ pasos
@@ -456,23 +491,39 @@ class SimulationEngine:
 
     def _finish_burst(self, nxt: int) -> None:
         pcb = self._running
+
         if pcb is None or pcb.remaining_burst > 0:
             return
+
         self._running = None
         pid = pcb.pid
+
         if self._io_left[pid]:
-            target = (
-                ProcessState.UNINTERRUPTIBLE_SLEEP
-                if pid in self._uninterruptible
-                else ProcessState.WAITING
+            self._syscalls.invoke(
+                SyscallRequest(
+                    syscall=SyscallName.READ,
+                    caller_pid=pid,
+                    tick=nxt,
+                    io_ticks=self._io_left[pid].popleft(),
+                    uninterruptible_io=pid in self._uninterruptible,
+                )
             )
-            pcb.schedule_io(self._io_left[pid].popleft())
-            self._states.transition(pcb, target, tick=nxt)
+
             self._blocked[pid] = nxt
             return
 
-        self._table.terminate(pid, tick=nxt)
-        assert pcb.start_tick is not None and pcb.finish_tick is not None
+        self._syscalls.invoke(
+            SyscallRequest(
+                syscall=SyscallName.EXIT,
+                caller_pid=pid,
+                tick=nxt,
+                exit_code=0,
+            )
+        )
+
+        assert pcb.start_tick is not None
+        assert pcb.finish_tick is not None
+
         self._collector.record_process(
             pid,
             ProcessMetrics(
@@ -482,6 +533,7 @@ class SimulationEngine:
                 waiting_ticks=pcb.waiting_ticks,
             ),
         )
+
         self._finished += 1
 
     def _watchdog(self, nxt: int) -> None:
