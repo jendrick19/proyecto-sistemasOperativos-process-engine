@@ -265,6 +265,11 @@ class SimulationEngine:
         return self._running.pid if self._running is not None else None
 
     @property
+    def incoming_pid(self) -> int | None:
+        """PID entrante durante un cambio de contexto."""
+        return self._incoming.pid if self._incoming is not None else None
+
+    @property
     def ready_pids(self) -> tuple[int, ...]:
         """PID en READY, en el orden de despacho del planificador."""
         return tuple(p.pid for p in self._scheduler.ready_queue())
@@ -297,6 +302,16 @@ class SimulationEngine:
     def process(self, pid: int) -> PCB:
         """Devuelve el PCB de ``pid`` (para el dashboard de E5-C)."""
         return self._pcbs[pid]
+
+    def waiting_ticks_for(self, pid: int) -> int:
+        """Devuelve la espera acumulada hasta el tick actual."""
+        pcb = self._pcbs[pid]
+        since = self._ready_since.get(pid)
+
+        if since is None:
+            return pcb.waiting_ticks
+
+        return pcb.waiting_ticks + self.now - since
 
     # ------------------------------------------------------------------ ejecución
     def run(self) -> SimulationResult:

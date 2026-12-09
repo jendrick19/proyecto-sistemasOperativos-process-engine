@@ -36,7 +36,14 @@ def build_dashboard_view(
     """Construye la vista instantánea del estado actual de la simulación."""
     pid_list = sorted(pids)
     running = engine.running_pid
-    cpu_text = f"[bold green]PID {running}[/]" if running is not None else "[yellow]IDLE / CS[/]"
+    incoming = engine.incoming_pid
+
+    if running is not None:
+        cpu_text = f"[bold green]PID {running}[/]"
+    elif incoming is not None:
+        cpu_text = f"[bold magenta]CS -> PID {incoming}[/]"
+    else:
+        cpu_text = "[yellow]IDLE[/]"
     ready_str = ", ".join(f"P{pid}" for pid in engine.ready_pids) or "vacía"
     blocked_str = ", ".join(f"P{pid}" for pid in engine.blocked_pids) or "ninguno"
     suspended_str = ", ".join(f"P{pid}" for pid in engine.suspended_pids) or "ninguno"
@@ -82,7 +89,7 @@ def build_dashboard_view(
             str(pcb.priority),
             str(pcb.remaining_burst),
             str(pcb.pending_io_ticks),
-            str(pcb.waiting_ticks),
+            str(engine.waiting_ticks_for(pid)),
             "-" if pcb.start_tick is None else str(pcb.start_tick),
             "-" if pcb.finish_tick is None else str(pcb.finish_tick),
         )
