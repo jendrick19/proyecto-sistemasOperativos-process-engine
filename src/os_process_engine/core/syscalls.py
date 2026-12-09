@@ -32,6 +32,12 @@ class SyscallError(RuntimeError):
     """Error base para fallos durante la ejecución de una syscall."""
 
 
+def _validate_ticks(value: int, field_name: str) -> None:
+    """Rechaza tiempos negativos o que no sean enteros."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise SyscallError(f"{field_name} debe ser un entero no negativo")
+
+
 @dataclass(slots=True)
 class SyscallRequest:
     """Parámetros de entrada para invocar una llamada al sistema."""
@@ -131,13 +137,19 @@ class SyscallHandler:
         )
 
     def _sys_exec(self, pcb: PCB, req: SyscallRequest) -> SyscallResult:
+        if req.remaining_burst is not None:
+            _validate_ticks(req.remaining_burst, "remaining_burst")
+
         program_name = req.program_name or pcb.name or f"proc_{pcb.pid}"
         pcb.name = program_name
         pcb.pc = 0
         pcb.registers = {}
+
         if req.remaining_burst is not None:
             pcb.remaining_burst = req.remaining_burst
+
         log.debug("exec: PID=%d cargó %r en tick=%s", pcb.pid, program_name, req.tick)
+
         return SyscallResult(
             syscall=SyscallName.EXEC,
             caller_pid=pcb.pid,
@@ -146,11 +158,19 @@ class SyscallHandler:
         )
 
     def _sys_wait(self, caller: PCB, req: SyscallRequest) -> SyscallResult:
+        _validate_ticks(req.io_ticks, "io_ticks")
+
         result: SyscallResult | None = None
+
         if req.target_pid is not None:
             target = self.process_table.get(req.target_pid)
+
+            if target.ppid != caller.pid:
+                raise SyscallError(f"PID={target.pid} no es hijo de PID={caller.pid}")
+
             if target.state is ProcessState.TERMINATED:
                 self.process_table.reap(target.pid)
+
                 result = SyscallResult(
                     syscall=SyscallName.WAIT,
                     caller_pid=caller.pid,
@@ -159,10 +179,15 @@ class SyscallHandler:
                     detail=f"Hijo zombie PID={target.pid} recolectado",
                 )
         else:
+            if not self.process_table.get_children(caller.pid):
+                raise SyscallError(f"PID={caller.pid} no tiene hijos para esperar")
+
             zombies = self.process_table.list_zombies(ppid=caller.pid)
+
             if zombies:
                 zombie = zombies[0]
                 self.process_table.reap(zombie.pid)
+
                 result = SyscallResult(
                     syscall=SyscallName.WAIT,
                     caller_pid=caller.pid,
@@ -174,8 +199,10 @@ class SyscallHandler:
         if result is None:
             if req.io_ticks > 0:
                 caller.schedule_io(req.io_ticks)
+
             if caller.state is ProcessState.RUNNING:
                 self.state_machine.transition(caller, ProcessState.WAITING, tick=req.tick)
+
             result = SyscallResult(
                 syscall=SyscallName.WAIT,
                 caller_pid=caller.pid,
@@ -183,6 +210,7 @@ class SyscallHandler:
                 blocked=caller.state is ProcessState.WAITING,
                 detail=f"PID={caller.pid} esperando (estado {caller.state})",
             )
+
         return result
 
     def _sys_exit(self, pcb: PCB, req: SyscallRequest) -> SyscallResult:
@@ -223,11 +251,16 @@ class SyscallHandler:
         )
 
     def _sys_read(self, pcb: PCB, req: SyscallRequest) -> SyscallResult:
+        _validate_ticks(req.io_ticks, "io_ticks")
+
         if req.io_ticks > 0:
             pcb.schedule_io(req.io_ticks)
-        if pcb.state is ProcessState.RUNNING:
-            self.state_machine.transition(pcb, ProcessState.WAITING, tick=req.tick)
+
+            if pcb.state is ProcessState.RUNNING:
+                self.state_machine.transition(pcb, ProcessState.WAITING, tick=req.tick)
+
         self.io_log.append((pcb.pid, "read", f"ticks={req.io_ticks}"))
+
         return SyscallResult(
             syscall=SyscallName.READ,
             caller_pid=pcb.pid,
@@ -237,11 +270,16 @@ class SyscallHandler:
         )
 
     def _sys_write(self, pcb: PCB, req: SyscallRequest) -> SyscallResult:
+        _validate_ticks(req.io_ticks, "io_ticks")
+
         if req.io_ticks > 0:
             pcb.schedule_io(req.io_ticks)
-        if pcb.state is ProcessState.RUNNING:
-            self.state_machine.transition(pcb, ProcessState.WAITING, tick=req.tick)
+
+            if pcb.state is ProcessState.RUNNING:
+                self.state_machine.transition(pcb, ProcessState.WAITING, tick=req.tick)
+
         self.io_log.append((pcb.pid, "write", req.data))
+
         return SyscallResult(
             syscall=SyscallName.WRITE,
             caller_pid=pcb.pid,
