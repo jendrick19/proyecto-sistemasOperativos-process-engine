@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from io import StringIO
 from pathlib import Path
 
@@ -137,3 +138,77 @@ def test_dashboard_muestra_estado_y_valida_delay() -> None:
             pids=[1, 2],
             tick_delay=-0.1,
         )
+
+
+def test_cli_run_medium_term() -> None:
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "--algo",
+            "fcfs",
+            "--scenario",
+            "convoy",
+            "--max-ready",
+            "1",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Suspensión a mediano plazo" in result.output
+    assert "Ticks suspendido" in result.output
+
+    assert re.search(
+        r"│\s*3\s*│\s*10\s*│",
+        result.output,
+    )
+
+
+def test_cli_medium_term_disabled() -> None:
+    result = runner.invoke(
+        app,
+        ["run", "--algo", "fcfs", "--scenario", "convoy"],
+    )
+
+    assert result.exit_code == 0
+    assert "Suspensión a mediano plazo" not in result.output
+
+
+def test_cli_rejects_invalid_max_ready() -> None:
+    result = runner.invoke(
+        app,
+        ["run", "--max-ready", "0"],
+    )
+
+    assert result.exit_code != 0
+    assert "max_ready" in result.output
+
+
+def test_dashboard_shows_suspended_processes() -> None:
+    specs = (
+        ProcessSpec(pid=1, arrival_tick=0, cpu_bursts=(10,)),
+        ProcessSpec(pid=2, arrival_tick=0, cpu_bursts=(2,)),
+        ProcessSpec(pid=3, arrival_tick=0, cpu_bursts=(2,)),
+    )
+
+    engine = SimulationEngine(
+        FCFSScheduler(),
+        specs,
+        max_ready=1,
+    )
+
+    engine.step()
+
+    output = StringIO()
+    console = Console(
+        file=output,
+        width=120,
+        color_system=None,
+    )
+
+    console.print(build_dashboard_view(engine, "FCFS", [1, 2, 3]))
+
+    rendered = output.getvalue()
+
+    assert "Suspendidos: P3" in rendered
+    assert "SUSPENDED_READY" in rendered

@@ -110,7 +110,8 @@ def version() -> None:
 
 
 @app.command()
-def run(  # noqa: PLR0913, PLR0917 - opciones explícitas de la CLI Typer
+def run(  # noqa: PLR0913 - opciones explícitas de la CLI Typer
+    *,
     algo: Annotated[
         str, typer.Option("--algo", help="Algoritmo: fcfs, sjf, srtf, priority, rr, mlfq.")
     ] = "rr",
@@ -140,6 +141,13 @@ def run(  # noqa: PLR0913, PLR0917 - opciones explícitas de la CLI Typer
     d_alert: Annotated[
         int | None,
         typer.Option("--d-alert", help="Umbral de ticks para alerta watchdog en estado D."),
+    ] = None,
+    max_ready: Annotated[
+        int | None,
+        typer.Option(
+            "--max-ready",
+            help="Límite de la cola READY; activa la suspensión.",
+        ),
     ] = None,
     live: Annotated[
         bool,
@@ -172,6 +180,7 @@ def run(  # noqa: PLR0913, PLR0917 - opciones explícitas de la CLI Typer
             context_switch_ticks=effective_cs,
             uninterruptible_pids=uninterruptible or (),
             d_state_alert_ticks=d_alert,
+            max_ready=max_ready,
         )
         result = (
             run_with_dashboard(
@@ -194,6 +203,20 @@ def run(  # noqa: PLR0913, PLR0917 - opciones explícitas de la CLI Typer
         f"Desalojos: [bold]{result.preemptions}[/]  |  "
         f"Costo real CS: [bold]{result.context_switch_real_ns} ns[/]"
     )
+
+    if max_ready is not None:
+        suspension = Table(title="Suspensión a mediano plazo")
+        suspension.add_column("PID", justify="right")
+        suspension.add_column("Ticks suspendido", justify="right")
+
+        for pid, ticks in result.suspended_ready_ticks:
+            suspension.add_row(str(pid), str(ticks))
+
+        if result.suspended_ready_ticks:
+            _console.print(suspension)
+        else:
+            _console.print("Suspensión a mediano plazo: ningún proceso suspendido.")
+
     if result.d_state_alerts:
         _console.print(f"[yellow]Alertas estado D (watchdog): PIDs {result.d_state_alerts}[/]")
     if export_dir is not None:
@@ -328,7 +351,8 @@ def ipc_demo(
 
 
 @app.command()
-def stress(  # noqa: PLR0913, PLR0917 - opciones explícitas de la CLI Typer
+def stress(  # noqa: PLR0913 - opciones explícitas de la CLI Typer
+    *,
     count: Annotated[int, typer.Option("--count", help="Cantidad de procesos a generar.")] = 500,
     kind: Annotated[
         str,
