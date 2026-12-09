@@ -39,13 +39,15 @@ def build_dashboard_view(
     cpu_text = f"[bold green]PID {running}[/]" if running is not None else "[yellow]IDLE / CS[/]"
     ready_str = ", ".join(f"P{pid}" for pid in engine.ready_pids) or "vacía"
     blocked_str = ", ".join(f"P{pid}" for pid in engine.blocked_pids) or "ninguno"
+    suspended_str = ", ".join(f"P{pid}" for pid in engine.suspended_pids) or "ninguno"
 
     header = Text.from_markup(
         f"Planificador: [bold cyan]{scheduler_name}[/]  |  "
         f"Tick: [bold]{engine.now}[/]  |  "
         f"CPU: {cpu_text}\n"
         f"Cola READY: [cyan]{ready_str}[/]  |  "
-        f"Bloqueados E/S: [yellow]{blocked_str}[/]"
+        f"Bloqueados E/S: [yellow]{blocked_str}[/]\n"
+        f"Suspendidos: [magenta]{suspended_str}[/]"
     )
 
     table = Table(expand=True, header_style="bold cyan")
@@ -88,7 +90,7 @@ def run_with_dashboard(
     tick_delay: float = 0.03,
 ) -> SimulationResult:
     """Ejecuta el motor tick a tick actualizando el dashboard ``rich.Live``."""
-    if isinstance(tick_delay, bool) or not isinstance(tick_delay, (int, float)) or tick_delay < 0:
+    if isinstance(tick_delay, bool) or not isinstance(tick_delay, int | float) or tick_delay < 0:
         raise ValueError(f"tick_delay debe ser >= 0 (se recibió {tick_delay!r})")
 
     pid_tuple = tuple(pids)

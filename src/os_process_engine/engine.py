@@ -53,6 +53,7 @@ from os_process_engine.metrics.collector import MetricsCollector, ProcessMetrics
 from os_process_engine.metrics.timeline import ExecutionInterval, TickValue, timeline_from_ticks
 from os_process_engine.scheduling.base import Scheduler
 from os_process_engine.scheduling.dispatcher import Dispatcher
+from os_process_engine.scheduling.medium_term import MediumTermScheduler
 from os_process_engine.workloads.generator import ProcessSpec, Scenario
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,8 @@ class SimulationResult:
     """Costo real medido de los cambios de contexto (separado de los ticks simulados)."""
     d_state_alerts: tuple[int, ...]
     """PID sobre los que el watchdog alertó por espera prolongada en estado D."""
+    suspended_ready_ticks: tuple[tuple[int, int], ...] = ()
+    """Pares (PID, ticks en SUSPENDED_READY), separados de la espera en READY."""
 
 
 def _validate_int(value: object, name: str, *, minimum: int) -> int:
@@ -108,6 +111,7 @@ class SimulationEngine:
         uninterruptible_pids: Iterable[int] = (),
         d_state_alert_ticks: int | None = None,
         max_ticks: int = DEFAULT_MAX_TICKS,
+        max_ready: int | None = None,
     ) -> None:
         """Prepara la simulación.
 
@@ -118,6 +122,7 @@ class SimulationEngine:
             uninterruptible_pids: PID cuya E/S se hace en UNINTERRUPTIBLE_SLEEP.
             d_state_alert_ticks: Umbral del watchdog del estado D (``None`` = desactivado).
             max_ticks: Límite de seguridad contra bucles indefinidos.
+            max_ready: Límite opcional de la cola READY; None desactiva la suspensión.
 
         Raises:
             EngineConfigError: si algún parámetro es inválido.
@@ -157,6 +162,19 @@ class SimulationEngine:
         self._scheduler = scheduler
         self._clock = Clock()
         self._states = StateMachine()
+
+        self._medium_term = (
+            None
+            if max_ready is None
+            else MediumTermScheduler(
+                state_machine=self._states,
+                max_ready=_validate_int(max_ready, "max_ready", minimum=1),
+            )
+        )
+
+        self._suspended_since: dict[int, int] = {}
+        self._suspended_ticks: dict[int, int] = {}
+
         self._table = ProcessTable(state_machine=self._states)
         self._collector = MetricsCollector()
         self._dispatcher = Dispatcher(
@@ -237,6 +255,11 @@ class SimulationEngine:
         """PID bloqueados por E/S (WAITING o UNINTERRUPTIBLE_SLEEP)."""
         return tuple(self._blocked)
 
+    @property
+    def suspended_pids(self) -> tuple[int, ...]:
+        """PID suspendidos, en orden FIFO de suspensión."""
+        return tuple(self._suspended_since)
+
     def process(self, pid: int) -> PCB:
         """Devuelve el PCB de ``pid`` (para el dashboard de E5-C)."""
         return self._pcbs[pid]
@@ -268,10 +291,16 @@ class SimulationEngine:
 
         self._wake_io(now)
         self._admit_arrivals(now)
+        self._resume_ready(now)
+
         self._maybe_preempt(now)
+
         if self._running is None and self._incoming is None:
             self._dispatch(now)
+
+        self._resume_ready(now)
         self._account_waiting()
+
         current = self._execute_tick()
         self._scheduler.on_tick(current, tick=now)
         self._advance_io()
@@ -297,13 +326,50 @@ class SimulationEngine:
             preemptions=self._preemptions,
             context_switch_real_ns=self._dispatcher.real_switch_ns,
             d_state_alerts=tuple(self._alerted),
+            suspended_ready_ticks=tuple(sorted(self._suspended_ticks.items())),
         )
 
     # ------------------------------------------------------------------ pasos
+
     def _make_ready(self, pcb: PCB, now: int) -> None:
         self._states.transition(pcb, ProcessState.READY, tick=now)
         self._ready_since[pcb.pid] = now
         self._scheduler.add(pcb, tick=now)
+
+        medium = self._medium_term
+
+        if medium is not None and medium.suspend_if_overloaded(
+            pcb,
+            len(self._scheduler),
+            tick=now,
+            scheduler=self._scheduler,
+        ):
+            del self._ready_since[pcb.pid]
+            self._suspended_since[pcb.pid] = now
+
+    def _resume_ready(self, now: int) -> None:
+        """Reanuda por FIFO mientras haya espacio en la cola READY."""
+        medium = self._medium_term
+
+        if medium is None or medium.max_ready is None:
+            return
+
+        while self._suspended_since and len(self._scheduler) < medium.max_ready:
+            pid = next(iter(self._suspended_since))
+            since = self._suspended_since[pid]
+            pcb = self._pcbs[pid]
+
+            medium.resume(
+                pcb,
+                tick=now,
+                scheduler=self._scheduler,
+            )
+
+            del self._suspended_since[pid]
+
+            self._suspended_ticks[pid] = self._suspended_ticks.get(pid, 0) + now - since
+
+            self._ready_since[pid] = now
 
     def _wake_io(self, now: int) -> None:
         for pid in self._io_done:
