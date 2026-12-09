@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from os_process_engine.engine import simulate
 from os_process_engine.scheduling import (
     FCFSScheduler,
+    PriorityScheduler,
     Scheduler,
     SJFScheduler,
     SRTFScheduler,
@@ -108,3 +110,37 @@ def test_srtf_reference_with_idle() -> None:
     assert system.cpu_utilization == pytest.approx(9 / 11 * 100)
     assert system.throughput == pytest.approx(3 / 11)
     assert system.context_switch_overhead == 0.0
+
+
+@pytest.mark.reference
+def test_starvation_aging_default() -> None:
+    """Comprueba que el aging reduce la espera con la configuración estándar."""
+    scenario = load_builtin_scenario("starvation")
+
+    without_aging = simulate(
+        PriorityScheduler(aging_interval=None),
+        scenario,
+    )
+
+    with_aging = simulate(
+        PriorityScheduler(
+            aging_interval=scenario.aging_interval,
+        ),
+        scenario,
+    )
+
+    p1_without = without_aging.collector.process_metrics[1]
+    p1_with = with_aging.collector.process_metrics[1]
+
+    assert p1_without.waiting_time == 20
+    assert p1_with.waiting_time == 12
+    assert p1_with.waiting_time < p1_without.waiting_time
+
+    assert p1_without.response_time == 20
+    assert p1_with.response_time == 12
+
+    assert without_aging.system.completed_processes == 6
+    assert with_aging.system.completed_processes == 6
+
+    assert without_aging.system.cpu_execution_ticks == 40
+    assert with_aging.system.cpu_execution_ticks == 40

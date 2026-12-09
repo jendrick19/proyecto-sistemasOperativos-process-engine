@@ -2,7 +2,7 @@
 name = "starvation"
 description = "Evaluacion del riesgo de inanicion y del mecanismo de aging."
 context_switch_ticks = 0
-aging_interval = 5
+aging_interval = 1
 
 [[processes]]
 pid = 1
