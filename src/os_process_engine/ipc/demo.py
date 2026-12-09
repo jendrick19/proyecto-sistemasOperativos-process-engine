@@ -17,7 +17,12 @@ from contextlib import suppress
 from dataclasses import dataclass
 from multiprocessing.process import BaseProcess
 
-from os_process_engine.ipc.pipe_channel import PipeChannel, PipeEndpoint, PipeMessage
+from os_process_engine.ipc.pipe_channel import (
+    PipeChannel,
+    PipeChannelError,
+    PipeEndpoint,
+    PipeMessage,
+)
 from os_process_engine.ipc.shared_buffer import (
     BufferEmptyError,
     SharedBuffer,
@@ -157,30 +162,46 @@ def _validate_slot_and_timeout(slot_size: int, timeout: float) -> tuple[int, flo
 
 def _collect_pipe_results(
     channels: list[PipeChannel],
-    wait: float,
+    deadline: float,
 ) -> tuple[int, list[tuple[int, int]], int]:
+    """Recoge los resultados IPC utilizando un plazo de espera compartido."""
     sent_total = 0
     received_items: list[tuple[int, int]] = []
     pipe_acks = 0
 
     for chan in channels:
-        msg = chan.parent.receive(timeout=wait)
+        remaining = max(0.0, deadline - time.monotonic())
+
+        try:
+            msg = chan.parent.receive(timeout=remaining)
+        except PipeChannelError as exc:
+            raise IPCDemoError(f"No se pudo recibir un resultado IPC: {exc}") from exc
+
         if not isinstance(msg, PipeMessage) or not isinstance(msg.payload, dict):
             raise IPCDemoError(f"Mensaje inesperado por pipe: {msg!r}")
+
         pipe_acks += 1
+
         if msg.kind == "PRODUCER_DONE":
             sent_raw = msg.payload.get("sent", 0)
+
             if not isinstance(sent_raw, int):
                 raise IPCDemoError(f"Conteo inválido en PRODUCER_DONE: {sent_raw!r}")
+
             sent_total += sent_raw
+
         elif msg.kind == "CONSUMER_DONE":
             items_raw = msg.payload.get("items", [])
+
             if not isinstance(items_raw, list):
                 raise IPCDemoError(f"Lista inválida en CONSUMER_DONE: {items_raw!r}")
+
             for item in items_raw:
                 if not isinstance(item, tuple) or len(item) != 2:
                     raise IPCDemoError(f"Elemento inválido en CONSUMER_DONE: {item!r}")
+
                 received_items.append((int(item[0]), int(item[1])))
+
         else:
             raise IPCDemoError(f"Tipo de mensaje desconocido: {msg.kind}")
 
@@ -252,18 +273,25 @@ def run_ipc_demo(  # noqa: PLR0913 - parámetros de configuración de la demo
                 chan.child.close()
 
             deadline = time.monotonic() + wait + 5.0
+
+            # Leer los pipes antes de join para que los hijos puedan terminar.
+            sent_total, received_items, pipe_acks = _collect_pipe_results(
+                channels,
+                deadline,
+            )
+
             for proc in processes:
-                proc.join(timeout=max(0.1, deadline - time.monotonic()))
+                proc.join(timeout=max(0.0, deadline - time.monotonic()))
 
             failed = [
                 f"{proc.name}(exitcode={proc.exitcode})"
                 for proc in processes
                 if proc.is_alive() or proc.exitcode != 0
             ]
+
             if failed:
                 raise IPCDemoError(f"Fallo o timeout en procesos IPC: {', '.join(failed)}")
 
-            sent_total, received_items, pipe_acks = _collect_pipe_results(channels, wait)
     finally:
         orphans = _cleanup_processes(processes)
         for chan in channels:

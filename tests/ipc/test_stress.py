@@ -121,3 +121,38 @@ def test_demo_ipc_rechaza_parametros_invalidos(
 ) -> None:
     with pytest.raises(exc_type):
         run_ipc_demo(**kwargs)  # type: ignore[arg-type]
+
+
+@pytest.mark.stress
+@pytest.mark.parametrize(
+    ("producers", "consumers", "items"),
+    [
+        (3, 2, 1000),
+        (2, 2, 10000),
+        (1, 1, 20000),
+    ],
+)
+def test_demo_ipc_cargas_grandes_sin_bloqueo(
+    producers: int,
+    consumers: int,
+    items: int,
+) -> None:
+    """Comprueba la recepción de cargas grandes sin bloquear los pipes."""
+    result = run_ipc_demo(
+        producers=producers,
+        consumers=consumers,
+        items_per_producer=items,
+        capacity=8,
+        timeout=10.0,
+    )
+
+    expected = producers * items
+
+    assert result.integrity_ok
+    assert result.total_sent == expected
+    assert result.total_received == expected
+    assert result.unique_items == expected
+    assert result.duplicates == 0
+    assert result.missing == 0
+    assert result.pipe_acks == producers + consumers
+    assert result.orphans_terminated == 0
