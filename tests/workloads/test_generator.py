@@ -380,7 +380,7 @@ def test_escenario_starvation() -> None:
     processes = scenario.build_processes()
 
     assert scenario.name == "starvation"
-    assert scenario.aging_interval == 5
+    assert scenario.aging_interval == 1
     assert len(processes) == 6
 
     assert processes[0].priority == 9
