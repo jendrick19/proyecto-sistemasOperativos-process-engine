@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from os_process_engine.core.cpu_mode import CPUContext, CPUMode
@@ -10,6 +12,7 @@ from os_process_engine.core.process_table import ProcessTable
 from os_process_engine.core.state_machine import StateMachine
 from os_process_engine.core.states import ProcessState
 from os_process_engine.core.syscalls import (
+    SyscallError,
     SyscallHandler,
     SyscallName,
     SyscallRequest,
@@ -87,7 +90,23 @@ def test_exit_and_wait_reap_zombie_process() -> None:
 
 def test_wait_without_zombie_blocks_running_caller() -> None:
     handler, table, _ = _make_handler()
-    res = handler.invoke(SyscallRequest(syscall=SyscallName.WAIT, caller_pid=1, io_ticks=2, tick=6))
+
+    handler.invoke(
+        SyscallRequest(
+            syscall=SyscallName.FORK,
+            caller_pid=1,
+            tick=1,
+        )
+    )
+
+    res = handler.invoke(
+        SyscallRequest(
+            syscall=SyscallName.WAIT,
+            caller_pid=1,
+            io_ticks=2,
+            tick=6,
+        )
+    )
 
     assert res.blocked is True
     assert table.get(1).state is ProcessState.WAITING
@@ -141,4 +160,134 @@ def test_unsupported_syscall_raises_and_returns_to_user_mode() -> None:
     with pytest.raises(ValueError):
         handler.invoke(SyscallRequest(syscall="invalid_op", caller_pid=1))
 
+    assert cpu.mode is CPUMode.USER
+
+
+@pytest.mark.parametrize("value", [-3, True, 1.5])
+def test_exec_rejects_invalid_burst(value: object) -> None:
+    handler, table, cpu = _make_handler()
+
+    pcb = table.get(1)
+    pcb.pc = 42
+    pcb.registers = {"rax": 99}
+    pcb.remaining_burst = 7
+
+    with pytest.raises(SyscallError):
+        handler.invoke(
+            SyscallRequest(
+                syscall=SyscallName.EXEC,
+                caller_pid=1,
+                program_name="invalid.bin",
+                remaining_burst=cast(int, value),
+            )
+        )
+
+    assert pcb.name == "init"
+    assert pcb.pc == 42
+    assert pcb.registers == {"rax": 99}
+    assert pcb.remaining_burst == 7
+    assert cpu.mode is CPUMode.USER
+
+
+@pytest.mark.parametrize("terminated", [False, True])
+def test_wait_rejects_non_child(terminated: bool) -> None:
+    handler, table, cpu = _make_handler()
+
+    caller = PCB(pid=2, ppid=1, state=ProcessState.RUNNING)
+    target = PCB(pid=3, ppid=1, state=ProcessState.READY)
+
+    table.add(caller)
+    table.add(target)
+
+    if terminated:
+        table.terminate(3, tick=2)
+
+    with pytest.raises(SyscallError):
+        handler.invoke(
+            SyscallRequest(
+                syscall=SyscallName.WAIT,
+                caller_pid=2,
+                target_pid=3,
+                tick=3,
+            )
+        )
+
+    assert 3 in table
+    assert caller.state is ProcessState.RUNNING
+    assert caller.pending_io_ticks == 0
+    assert cpu.mode is CPUMode.USER
+
+
+def test_wait_without_children_rejects_request() -> None:
+    handler, table, cpu = _make_handler()
+
+    with pytest.raises(SyscallError):
+        handler.invoke(
+            SyscallRequest(
+                syscall=SyscallName.WAIT,
+                caller_pid=1,
+            )
+        )
+
+    assert table.get(1).state is ProcessState.RUNNING
+    assert table.get(1).pending_io_ticks == 0
+    assert cpu.mode is CPUMode.USER
+
+
+@pytest.mark.parametrize(
+    "syscall",
+    [SyscallName.READ, SyscallName.WRITE, SyscallName.WAIT],
+)
+@pytest.mark.parametrize("value", [-1, True, 1.5])
+def test_syscall_rejects_invalid_io(
+    syscall: SyscallName,
+    value: object,
+) -> None:
+    handler, table, cpu = _make_handler()
+
+    handler.invoke(
+        SyscallRequest(
+            syscall=SyscallName.FORK,
+            caller_pid=1,
+            tick=1,
+        )
+    )
+
+    pcb = table.get(1)
+
+    with pytest.raises(SyscallError):
+        handler.invoke(
+            SyscallRequest(
+                syscall=syscall,
+                caller_pid=1,
+                io_ticks=cast(int, value),
+                tick=2,
+            )
+        )
+
+    assert pcb.state is ProcessState.RUNNING
+    assert pcb.pending_io_ticks == 0
+    assert handler.io_log == []
+    assert cpu.mode is CPUMode.USER
+
+
+@pytest.mark.parametrize(
+    "syscall",
+    [SyscallName.READ, SyscallName.WRITE],
+)
+def test_zero_io_does_not_block(syscall: SyscallName) -> None:
+    handler, table, cpu = _make_handler()
+
+    result = handler.invoke(
+        SyscallRequest(
+            syscall=syscall,
+            caller_pid=1,
+            io_ticks=0,
+            data="hola",
+        )
+    )
+
+    assert result.blocked is False
+    assert table.get(1).state is ProcessState.RUNNING
+    assert table.get(1).pending_io_ticks == 0
     assert cpu.mode is CPUMode.USER
