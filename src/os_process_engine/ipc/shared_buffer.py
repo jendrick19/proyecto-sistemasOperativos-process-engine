@@ -158,7 +158,16 @@ class SharedBuffer:
                 shm.unlink()
             raise
 
-        self._init_handle(shm=shm, capacity=cap, slot_size=slot, sync=sync, is_owner=True)
+        self._init_handle(
+            shm=shm,
+            descriptor=SharedBufferDescriptor(
+                shm_name=shm.name,
+                capacity=cap,
+                slot_size=slot,
+                sync=sync,
+            ),
+            is_owner=True,
+        )
         log.info(
             "SharedBuffer creado: name=%s, capacity=%d, slot_size=%d, bytes=%d",
             shm.name,
@@ -167,19 +176,17 @@ class SharedBuffer:
             total_size,
         )
 
-    def _init_handle(  # noqa: PLR0913 - inicializacion del handle compartido
+    def _init_handle(
         self,
         *,
         shm: SharedMemory,
-        capacity: int,
-        slot_size: int,
-        sync: ProducerConsumerSync,
+        descriptor: SharedBufferDescriptor,
         is_owner: bool,
     ) -> None:
         self._shm = shm
-        self._capacity = capacity
-        self._slot_size = slot_size
-        self._sync = sync
+        self._capacity = descriptor.capacity
+        self._slot_size = descriptor.slot_size
+        self._sync = descriptor.sync
         self._is_owner = is_owner
         self._closed = False
         self._unlinked = False
@@ -228,9 +235,7 @@ class SharedBuffer:
         instance = cls.__new__(cls)
         instance._init_handle(
             shm=shm,
-            capacity=descriptor.capacity,
-            slot_size=descriptor.slot_size,
-            sync=descriptor.sync,
+            descriptor=descriptor,
             is_owner=False,
         )
         log.debug("Proceso adjuntado a SharedBuffer: name=%s", shm.name)
