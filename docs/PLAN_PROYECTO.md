@@ -123,4 +123,3 @@ Cada escuadra nombra 1 líder; los 5 líderes + coordinador hacen un stand-up di
 - Rama por tarea (`feat/e2-round-robin`), PR pequeño, 1 revisión de otra escuadra, CI en verde para fusionar.
 - Todo tipado (mypy strict), docstrings en español con vocabulario de SO, sin `print` (usar `logging`).
 - Una issue por tarea de la lista, asignada a una persona, con etiqueta de escuadra.
-

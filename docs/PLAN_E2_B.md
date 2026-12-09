@@ -139,4 +139,3 @@ Al cerrar tu entrega, deja documentado (en docstrings y en la descripción del P
 - [ ] Exportar las 3 clases en `scheduling/__init__.py` y agregar casos `@pytest.mark.reference`.
 - [ ] Ejecutar validación completa: `ruff format <tus-archivos>`, `ruff check .`, `mypy`, `pytest`.
 - [ ] Hacer commits limpios en `feat/e2-b-schedulers`, `git push -u origin feat/e2-b-schedulers` y abrir **Pull Request a `main`** pidiendo revisión a alguien de otra escuadra.
-
