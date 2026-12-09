@@ -291,3 +291,88 @@ def test_dashboard_shows_cpu_mode_and_last_transition() -> None:
     assert "KERNEL -> USER" in rendered
     assert "return:read" in rendered
     assert "WAITING" in rendered
+
+
+def test_dashboard_distinguishes_idle_and_context_switch() -> None:
+    """Distingue CPU ociosa, ejecución y cambio de contexto."""
+    specs = (
+        ProcessSpec(pid=1, arrival_tick=0, cpu_bursts=(2,)),
+        ProcessSpec(pid=2, arrival_tick=0, cpu_bursts=(1,)),
+    )
+
+    engine = SimulationEngine(
+        FCFSScheduler(),
+        specs,
+        context_switch_ticks=2,
+    )
+
+    output = StringIO()
+    console = Console(file=output, width=120, color_system=None)
+
+    console.print(build_dashboard_view(engine, "FCFS", [1, 2]))
+
+    assert "CPU: IDLE" in output.getvalue()
+    assert engine.incoming_pid is None
+
+    engine.step()
+
+    assert engine.running_pid == 1
+    assert engine.waiting_ticks_for(2) == 1
+
+    output.seek(0)
+    output.truncate(0)
+
+    console.print(build_dashboard_view(engine, "FCFS", [1, 2]))
+
+    assert "CPU: PID 1" in output.getvalue()
+
+    engine.step()
+    engine.step()
+
+    assert engine.running_pid is None
+    assert engine.incoming_pid == 2
+    assert engine.waiting_ticks_for(2) == 3
+
+    output.seek(0)
+    output.truncate(0)
+
+    console.print(build_dashboard_view(engine, "FCFS", [1, 2]))
+
+    assert "CPU: CS -> PID 2" in output.getvalue()
+
+    engine.step()
+
+    assert engine.running_pid == 2
+    assert engine.incoming_pid is None
+    assert engine.waiting_ticks_for(2) == 4
+
+    engine.run()
+
+    assert engine.waiting_ticks_for(2) == 4
+    assert engine.process(2).waiting_ticks == 4
+
+
+def test_live_waiting_excludes_suspended_ticks() -> None:
+    """La espera en READY no incluye el tiempo suspendido."""
+    specs = (
+        ProcessSpec(pid=1, arrival_tick=0, cpu_bursts=(10,)),
+        ProcessSpec(pid=2, arrival_tick=0, cpu_bursts=(2,)),
+        ProcessSpec(pid=3, arrival_tick=0, cpu_bursts=(2,)),
+    )
+
+    engine = SimulationEngine(
+        FCFSScheduler(),
+        specs,
+        max_ready=1,
+    )
+
+    engine.step()
+
+    assert engine.waiting_ticks_for(2) == 1
+    assert engine.suspended_pids == (3,)
+    assert engine.waiting_ticks_for(3) == 0
+
+    result = engine.run()
+
+    assert engine.waiting_ticks_for(3) == 2
+    assert dict(result.suspended_ready_ticks)[3] == 10
