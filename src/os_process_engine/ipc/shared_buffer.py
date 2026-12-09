@@ -84,7 +84,7 @@ class BufferState:
 
 def _coerce_payload(data: object, slot_size: int) -> bytes:
     """Valida que ``data`` sea un objeto binario dentro de ``slot_size`` bytes."""
-    if not isinstance(data, (bytes, bytearray, memoryview)):
+    if not isinstance(data, bytes | bytearray | memoryview):
         raise InvalidMessageError(
             f"El mensaje debe ser bytes, bytearray o memoryview; se recibió {type(data).__name__}"
         )
@@ -167,7 +167,7 @@ class SharedBuffer:
             total_size,
         )
 
-    def _init_handle(
+    def _init_handle(  # noqa: PLR0913 - inicializacion del handle compartido
         self,
         *,
         shm: SharedMemory,
@@ -207,9 +207,10 @@ class SharedBuffer:
             if buf is None or len(buf) < HEADER_SIZE:
                 raise IPCError("Segmento de memoria compartida truncado o inválido")
 
-            magic, version, cap, slot, _head, _tail, _count, _flags = _HEADER_STRUCT.unpack_from(
-                buf, 0
-            )
+            with descriptor.sync.critical_section():
+                magic, version, cap, slot, _head, _tail, _count, _flags = (
+                    _HEADER_STRUCT.unpack_from(buf, 0)
+                )
             if magic != _MAGIC or version != _FORMAT_VERSION:
                 raise IPCError("Cabecera de memoria compartida incompatible o corrupta")
             if cap != descriptor.capacity or slot != descriptor.slot_size:
