@@ -3,6 +3,7 @@ from __future__ import annotations
 import multiprocessing
 from multiprocessing.shared_memory import SharedMemory
 from multiprocessing.synchronize import Event
+from unittest.mock import Mock
 
 import pytest
 
@@ -17,6 +18,7 @@ from os_process_engine.ipc import (
     ProducerConsumerSync,
     SharedBuffer,
     SharedBufferDescriptor,
+    shared_buffer,
 )
 
 
@@ -362,3 +364,41 @@ def test_spawn_estres_concurrencia_alta_sin_perdidas() -> None:
                 if proc.is_alive():
                     proc.terminate()
                     proc.join(timeout=2.0)
+
+
+def test_attach_lee_cabecera_bajo_mutex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La lectura de la cabecera al adjuntarse debe estar sincronizada."""
+
+    with SharedBuffer(capacity=2, slot_size=16) as owner:
+        descriptor = owner.descriptor
+        original = shared_buffer._HEADER_STRUCT
+        probe = Mock(wraps=original)
+
+        def unpack_locked(
+            buf: memoryview,
+            offset: int = 0,
+        ) -> tuple[object, ...]:
+            acquired = descriptor.sync.mutex.acquire(block=False)
+
+            if acquired:
+                descriptor.sync.mutex.release()
+
+            assert not acquired, "attach() leyó la cabecera sin adquirir el mutex"
+
+            return original.unpack_from(buf, offset)
+
+        probe.unpack_from.side_effect = unpack_locked
+
+        monkeypatch.setattr(
+            shared_buffer,
+            "_HEADER_STRUCT",
+            probe,
+        )
+
+        with SharedBuffer.attach(descriptor) as attached:
+            assert attached.capacity == 2
+            assert attached.slot_size == 16
+
+        probe.unpack_from.assert_called_once()
