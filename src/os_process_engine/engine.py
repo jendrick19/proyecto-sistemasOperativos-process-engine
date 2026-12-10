@@ -60,7 +60,12 @@ from os_process_engine.core.syscalls import (
     SyscallRequest,
 )
 from os_process_engine.metrics.collector import MetricsCollector, ProcessMetrics, SystemMetrics
-from os_process_engine.metrics.timeline import ExecutionInterval, TickValue, timeline_from_ticks
+from os_process_engine.metrics.timeline import (
+    ExecutionInterval,
+    ExecutionKind,
+    TickValue,
+    timeline_from_ticks,
+)
 from os_process_engine.scheduling.base import Scheduler
 from os_process_engine.scheduling.dispatcher import Dispatcher
 from os_process_engine.scheduling.medium_term import MediumTermScheduler
@@ -299,6 +304,11 @@ class SimulationEngine:
         """Devuelve la última transición de modo registrada."""
         return self._cpu.history[-1] if self._cpu.history else None
 
+    @property
+    def d_state_alerts(self) -> tuple[int, ...]:
+        """Devuelve los PID detectados por el watchdog."""
+        return tuple(self._alerted)
+
     def process(self, pid: int) -> PCB:
         """Devuelve el PCB de ``pid`` (para el dashboard de E5-C)."""
         return self._pcbs[pid]
@@ -312,6 +322,31 @@ class SimulationEngine:
             return pcb.waiting_ticks
 
         return pcb.waiting_ticks + self.now - since
+
+    def live_snapshot(
+        self,
+    ) -> tuple[tuple[ExecutionInterval, ...], SystemMetrics]:
+        """Devuelve la traza y las métricas de los ticks transcurridos."""
+        timeline = timeline_from_ticks(self._ticks)
+
+        cpu_ticks = sum(
+            interval.duration for interval in timeline if interval.kind is ExecutionKind.CPU
+        )
+
+        context_ticks = sum(
+            interval.duration
+            for interval in timeline
+            if interval.kind is ExecutionKind.CONTEXT_SWITCH
+        )
+
+        metrics = SystemMetrics(
+            elapsed_ticks=self.now,
+            cpu_execution_ticks=cpu_ticks,
+            context_switch_ticks=context_ticks,
+            completed_processes=self._finished,
+        )
+
+        return timeline, metrics
 
     # ------------------------------------------------------------------ ejecución
     def run(self) -> SimulationResult:

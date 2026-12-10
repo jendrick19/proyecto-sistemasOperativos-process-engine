@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -7,24 +8,52 @@ on:
 
 jobs:
   checks:
+    name: Validacion - ${{ matrix.os }}
+
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MPLBACKEND: Agg
+      PYTHONUTF8: "1"
+
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - name: Descargar repositorio
+        uses: actions/checkout@v5
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
+
+      - name: Instalar bibliotecas graficas de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+
       - name: Instalar dependencias
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev,gui]"
+
+      - name: Verificar disponibilidad de Qt
+        run: |
+          python -c "from PySide6.QtWidgets import QApplication; from PySide6.QtTest import QTest; app = QApplication([]); print('Qt disponible correctamente')"
+
       - name: Lint (ruff)
-        run: ruff check .
+        run: python -m ruff check .
+
       - name: Formato (ruff format)
-        run: ruff format --check .
-      - name: Tipos (mypy --strict)
-        run: mypy
-      - name: Pruebas (pytest)
-        run: pytest
+        run: python -m ruff format --check .
+
+      - name: Tipos (mypy strict)
+        run: python -m mypy
+
+      - name: Pruebas completas (pytest)
+        run: python -m pytest
