@@ -234,19 +234,8 @@ class IPCPage(QWidget):
         title.setObjectName("panelTitle")
 
         flow = QLabel("PRODUCTORES  →  SHARED BUFFER  →  CONSUMIDORES")
+        flow.setObjectName("ipcFlow")
         flow.setWordWrap(True)
-
-        flow.setStyleSheet(
-            """
-            QLabel {
-                background-color: #111827;
-                color: #93c5fd;
-                padding: 16px;
-                border-radius: 8px;
-                font-weight: bold;
-            }
-            """
-        )
 
         explanation = QLabel(
             "SharedMemory almacena los mensajes. "

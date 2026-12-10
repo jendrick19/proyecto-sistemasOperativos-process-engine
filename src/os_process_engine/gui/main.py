@@ -32,10 +32,10 @@ from os_process_engine.gui.exports import (
     export_simulation,
 )
 from os_process_engine.gui.ipc_page import IPCPage
-from os_process_engine.gui.styles import APP_STYLES
+from os_process_engine.gui.styles import ThemeName, get_app_styles
 from os_process_engine.gui.window import MainWindow
 
-NAVIGATION_STYLES = """
+DARK_NAVIGATION_STYLES = """
 QFrame#appHeader {
     background-color: #0f172a;
     border: none;
@@ -131,6 +131,107 @@ QLabel#comparisonTitle {
 }
 """
 
+LIGHT_NAVIGATION_STYLES = """
+QFrame#appHeader {
+    background-color: #f1f5f9;
+    border: none;
+}
+
+QLabel#brandIcon {
+    background-color: #2563eb;
+    color: #ffffff;
+    border-radius: 9px;
+    font-size: 16px;
+    font-weight: bold;
+}
+
+QLabel#appName {
+    background-color: transparent;
+    color: #0f172a;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+QLabel#appSubtitle {
+    background-color: transparent;
+    color: #475569;
+    font-size: 12px;
+}
+
+QFrame#navigationDivider {
+    background-color: #cbd5e1;
+    border: none;
+    max-height: 1px;
+}
+
+QPushButton#navButton {
+    background-color: #ffffff;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 9px 22px;
+    min-width: 110px;
+    font-weight: bold;
+}
+
+QPushButton#navButton:hover {
+    background-color: #e2e8f0;
+    color: #0f172a;
+}
+
+QPushButton#navButton:checked {
+    background-color: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+}
+
+QPushButton#navButton:checked:hover {
+    background-color: #1d4ed8;
+}
+
+QPushButton#exportButton {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #94a3b8;
+    border-radius: 7px;
+    padding: 9px 16px;
+    font-weight: bold;
+}
+
+QPushButton#exportButton:hover {
+    background-color: #e2e8f0;
+    border-color: #2563eb;
+}
+
+QPushButton#exportButton:pressed {
+    background-color: #dbeafe;
+}
+
+QTabWidget {
+    border: none;
+    background-color: #f1f5f9;
+}
+
+QTabWidget::pane {
+    border: none;
+    background-color: #f1f5f9;
+    margin: 0px;
+    padding: 0px;
+}
+
+QLabel#comparisonTitle {
+    background-color: transparent;
+    color: #0f172a;
+    font-size: 23px;
+    font-weight: bold;
+}
+"""
+
+
+def get_navigation_styles(theme: ThemeName) -> str:
+    """Devuelve los estilos de cabecera y navegación según el tema."""
+    return LIGHT_NAVIGATION_STYLES if theme == "light" else DARK_NAVIGATION_STYLES
+
 
 class ExportableSimulationPage(MainWindow):
     """Página de simulación con acceso a su resultado final."""
@@ -153,7 +254,8 @@ class DesktopWindow(QWidget):
         self.resize(1280, 720)
         self.setMinimumSize(800, 480)
 
-        self.setStyleSheet(APP_STYLES + NAVIGATION_STYLES)
+        self.theme: ThemeName = "dark"
+        self.setStyleSheet(get_app_styles(self.theme) + get_navigation_styles(self.theme))
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(False)
@@ -182,6 +284,11 @@ class DesktopWindow(QWidget):
         self.navigation = QButtonGroup(self)
         self.navigation.setExclusive(True)
 
+        self.theme_button = QPushButton("Modo claro")
+        self.theme_button.setObjectName("secondary")
+        self.theme_button.setMinimumHeight(38)
+        self.theme_button.setToolTip("Alterna entre modo oscuro y modo claro.")
+
         self.export_button = QPushButton("Exportar resultados")
 
         self.export_button.setObjectName("exportButton")
@@ -198,6 +305,7 @@ class DesktopWindow(QWidget):
 
         self.tabs.currentChanged.connect(self._sync_navigation)
 
+        self.theme_button.clicked.connect(self.toggle_theme)
         self.export_button.clicked.connect(self._export_current)
 
         self._sync_navigation(0)
@@ -263,9 +371,22 @@ class DesktopWindow(QWidget):
             layout.addWidget(button)
 
         layout.addStretch()
+        layout.addWidget(self.theme_button)
         layout.addWidget(self.export_button)
 
         return layout
+
+    def set_theme(self, theme: ThemeName) -> None:
+        """Aplica el tema claro u oscuro a toda la aplicación."""
+        self.theme = theme
+        self.setStyleSheet(get_app_styles(theme) + get_navigation_styles(theme))
+        self.theme_button.setText("Modo oscuro" if theme == "light" else "Modo claro")
+        self.simulation_page.set_theme(theme)
+        self.comparison_page.set_theme(theme)
+
+    def toggle_theme(self) -> None:
+        """Alterna entre tema oscuro y tema claro."""
+        self.set_theme("light" if self.theme == "dark" else "dark")
 
     def _build_layout(self) -> None:
         """Organiza la estructura de la aplicación."""

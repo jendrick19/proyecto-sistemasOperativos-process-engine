@@ -8,6 +8,7 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QPainter, QPaintEvent
 from PySide6.QtWidgets import QWidget
 
+from os_process_engine.gui.styles import ThemeName
 from os_process_engine.metrics.timeline import (
     ExecutionInterval,
     ExecutionKind,
@@ -24,7 +25,6 @@ _PROCESS_COLORS = (
 
 _CONTEXT_COLOR = "#d97706"
 _IDLE_COLOR = "#64748b"
-_BACKGROUND_COLOR = "#111827"
 
 
 class GanttWidget(QWidget):
@@ -34,9 +34,15 @@ class GanttWidget(QWidget):
         super().__init__()
 
         self.timeline: tuple[ExecutionInterval, ...] = ()
+        self._theme: ThemeName = "dark"
 
         self.setMinimumWidth(260)
         self.setFixedHeight(120)
+
+    def set_theme(self, theme: ThemeName) -> None:
+        """Actualiza los colores de fondo y ejes según el tema."""
+        self._theme = theme
+        self.update()
 
     def set_timeline(
         self,
@@ -107,9 +113,10 @@ class GanttWidget(QWidget):
         left: int,
         width: int,
         elapsed: int,
+        axis_color: str = "#94a3b8",
     ) -> None:
         """Dibuja una escala temporal con marcas enteras."""
-        painter.setPen(QColor("#94a3b8"))
+        painter.setPen(QColor(axis_color))
 
         painter.drawLine(
             left,
@@ -151,14 +158,17 @@ class GanttWidget(QWidget):
         """Redibuja el gráfico al cambiar la simulación o la ventana."""
         painter = QPainter(self)
 
+        bg_color = "#ffffff" if self._theme == "light" else "#111827"
+        axis_color = "#475569" if self._theme == "light" else "#94a3b8"
+
         try:
             painter.fillRect(
                 self.rect(),
-                QColor(_BACKGROUND_COLOR),
+                QColor(bg_color),
             )
 
             if not self.timeline:
-                painter.setPen(QColor("#94a3b8"))
+                painter.setPen(QColor(axis_color))
 
                 painter.drawText(
                     self.rect(),
@@ -185,6 +195,7 @@ class GanttWidget(QWidget):
                 left,
                 width,
                 elapsed,
+                axis_color,
             )
 
         finally:

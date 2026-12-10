@@ -8,6 +8,8 @@ pytest.importorskip("PySide6.QtWidgets")
 
 from PySide6.QtWidgets import QApplication
 
+from os_process_engine.gui.main import DesktopWindow
+from os_process_engine.gui.styles import get_app_styles
 from os_process_engine.gui.window import MainWindow
 
 
@@ -338,5 +340,27 @@ def test_window_advanced_watchdog(qt_app: QApplication) -> None:
         assert not window.advanced.d_alert.isEnabled()
         assert window.tick_card.value.text() == "0"
 
+    finally:
+        window.close()
+
+
+def test_desktop_window_toggles_light_and_dark_theme(qt_app: QApplication) -> None:
+    """Comprueba el cambio entre tema oscuro y tema claro."""
+    window = DesktopWindow()
+
+    try:
+        assert window.theme == "dark"
+        assert window.theme_button.text() == "Modo claro"
+
+        window.theme_button.click()
+        assert window.theme == "light"
+        assert window.theme_button.text() == "Modo oscuro"
+        assert window.simulation_page.styleSheet() == get_app_styles("light")
+        assert window.simulation_page.gantt._theme == "light"
+        assert window.comparison_page._theme == "light"
+
+        window.theme_button.click()
+        assert window.theme == "dark"
+        assert window.theme_button.text() == "Modo claro"
     finally:
         window.close()

@@ -34,6 +34,7 @@ from os_process_engine.gui.simulation import (
     SimulationOptions,
     create_engine,
 )
+from os_process_engine.gui.styles import ThemeName
 from os_process_engine.metrics.charts import build_comparison_chart
 from os_process_engine.scheduling import SchedulerError
 
@@ -167,6 +168,7 @@ class ComparisonPage(QWidget):
         self.table = self._create_table()
 
         self.chart = ChartPreview()
+        self._theme: ThemeName = "dark"
 
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
@@ -409,34 +411,57 @@ class ComparisonPage(QWidget):
                     item,
                 )
 
+    def set_theme(self, theme: ThemeName) -> None:
+        """Adapta el contenedor y las gráficas comparativas al tema activo."""
+        self._theme = theme
+        bg = "#ffffff" if theme == "light" else "#111827"
+        self.chart.setStyleSheet(f"background-color: {bg};")
+        if self.results:
+            self._render_chart()
+
     @staticmethod
-    def _style_chart(figure: Figure) -> None:
-        """Adapta las gráficas al tema oscuro de la aplicación."""
-        figure.set_facecolor("#111827")
+    def _style_chart(figure: Figure, theme: ThemeName = "dark") -> None:
+        """Adapta las gráficas al tema claro u oscuro de la aplicación."""
+        if theme == "light":
+            bg = "#ffffff"
+            title_color = "#0f172a"
+            label_color = "#334155"
+            tick_color = "#475569"
+            grid_color = "#e2e8f0"
+            spine_color = "#cbd5e1"
+        else:
+            bg = "#111827"
+            title_color = "#f8fafc"
+            label_color = "#cbd5e1"
+            tick_color = "#94a3b8"
+            grid_color = "#334155"
+            spine_color = "#475569"
+
+        figure.set_facecolor(bg)
 
         for title in figure.texts:
-            title.set_color("#f8fafc")
+            title.set_color(title_color)
 
         for axes in figure.axes:
-            axes.set_facecolor("#111827")
+            axes.set_facecolor(bg)
 
-            axes.title.set_color("#f8fafc")
-            axes.xaxis.label.set_color("#cbd5e1")
-            axes.yaxis.label.set_color("#cbd5e1")
+            axes.title.set_color(title_color)
+            axes.xaxis.label.set_color(label_color)
+            axes.yaxis.label.set_color(label_color)
 
             axes.tick_params(
                 axis="both",
-                colors="#94a3b8",
+                colors=tick_color,
             )
 
             axes.grid(
                 axis="y",
-                color="#334155",
+                color=grid_color,
                 alpha=0.7,
             )
 
             for spine in axes.spines.values():
-                spine.set_color("#475569")
+                spine.set_color(spine_color)
 
     def _render_chart(self) -> None:
         """Genera la gráfica comparativa sin crear archivos temporales."""
@@ -451,7 +476,7 @@ class ComparisonPage(QWidget):
         figure = build_comparison_chart(chart_inputs)
 
         try:
-            self._style_chart(figure)
+            self._style_chart(figure, self._theme)
 
             with BytesIO() as buffer:
                 figure.savefig(

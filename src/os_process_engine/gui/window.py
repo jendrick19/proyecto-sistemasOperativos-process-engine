@@ -31,12 +31,12 @@ from os_process_engine.gui.simulation import (
     SCENARIOS,
     create_engine,
 )
-from os_process_engine.gui.styles import APP_STYLES
+from os_process_engine.gui.styles import ThemeName, get_app_styles
 from os_process_engine.workloads.generator import (
     load_builtin_scenario,
 )
 
-_STATE_COLORS = {
+_STATE_COLORS_DARK = {
     "NEW": "#94a3b8",
     "READY": "#60a5fa",
     "RUNNING": "#4ade80",
@@ -45,6 +45,17 @@ _STATE_COLORS = {
     "SUSPENDED_READY": "#c084fc",
     "SUSPENDED_BLOCKED": "#c084fc",
     "TERMINATED": "#94a3b8",
+}
+
+_STATE_COLORS_LIGHT = {
+    "NEW": "#475569",
+    "READY": "#2563eb",
+    "RUNNING": "#16a34a",
+    "WAITING": "#d97706",
+    "UNINTERRUPTIBLE_SLEEP": "#dc2626",
+    "SUSPENDED_READY": "#9333ea",
+    "SUSPENDED_BLOCKED": "#9333ea",
+    "TERMINATED": "#64748b",
 }
 
 
@@ -84,7 +95,7 @@ class MainWindow(QWidget):
         self.setWindowTitle("OS-ProcessEngine")
         self.resize(1100, 660)
         self.setMinimumSize(640, 420)
-        self.setStyleSheet(APP_STYLES)
+        self.setStyleSheet(get_app_styles("dark"))
 
         self.algorithm = QComboBox()
         self.algorithm.addItems(list(ALGORITHMS))
@@ -142,6 +153,7 @@ class MainWindow(QWidget):
         self.scroll_area.setWidgetResizable(True)
 
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self._theme: ThemeName = "dark"
 
         self._build_layout()
         self._connect_signals()
@@ -546,15 +558,24 @@ class MainWindow(QWidget):
                 item.setText(value)
 
                 if column == 1:
-                    color = _STATE_COLORS.get(
+                    palette = _STATE_COLORS_LIGHT if self._theme == "light" else _STATE_COLORS_DARK
+                    default_color = "#0f172a" if self._theme == "light" else "#e2e8f0"
+                    color = palette.get(
                         value,
-                        "#e2e8f0",
+                        default_color,
                     )
 
                     item.setForeground(QBrush(QColor(color)))
 
                 else:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    def set_theme(self, theme: ThemeName) -> None:
+        """Actualiza la hoja de estilos, Gantt y tabla de procesos según el tema."""
+        self._theme = theme
+        self.setStyleSheet(get_app_styles(theme))
+        self.gantt.set_theme(theme)
+        self._refresh_process_table()
 
     def _refresh_performance(self) -> None:
         """Consulta las métricas y la traza del motor."""

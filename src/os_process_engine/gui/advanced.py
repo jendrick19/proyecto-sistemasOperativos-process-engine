@@ -72,39 +72,6 @@ class AdvancedSettings(QWidget):
             "Permite desalojar un proceso si aparece otro con mayor prioridad."
         )
 
-        self.preemptive.setStyleSheet(
-            """
-            QCheckBox {
-                background-color: transparent;
-                spacing: 8px;
-                padding: 6px;
-                color: #e2e8f0;
-            }
-
-            QCheckBox::indicator {
-                width: 17px;
-                height: 17px;
-                border: 1px solid #64748b;
-                border-radius: 4px;
-                background-color: #111827;
-            }
-
-            QCheckBox::indicator:checked {
-                background-color: #2563eb;
-                border: 3px solid #93c5fd;
-            }
-
-            QCheckBox:disabled {
-                color: #64748b;
-            }
-
-            QCheckBox::indicator:disabled {
-                background-color: #1e293b;
-                border-color: #334155;
-            }
-            """
-        )
-
         self._build_layout()
         self._connect_signals()
 
