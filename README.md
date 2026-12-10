@@ -27,6 +27,10 @@ El proyecto combina una simulación determinista basada en ticks con una demostr
 - Comunicación IPC mediante pipes y memoria compartida.
 - Sincronización mediante mutex y semáforos.
 - Dashboard interactivo de terminal.
+- Interfaz gráfica de escritorio con PySide6.
+- Simulación visual, Gantt dinámico y monitor PCB.
+- Comparación gráfica de los seis algoritmos.
+- Demostración IPC y exportaciones desde la GUI.
 - Reportes de rendimiento, CSV y gráficas PNG.
 - Pruebas automatizadas e integración continua.
 
@@ -35,6 +39,9 @@ El proyecto combina una simulación determinista basada en ticks con una demostr
 ```mermaid
 flowchart TD
     CLI[CLI y Dashboard - E5] --> ENGINE[SimulationEngine - E5]
+    GUI[Interfaz grafica - PySide6] --> ENGINE
+    GUI --> IPC
+    GUI --> REPORT
     WORKLOAD[Cargas y escenarios - E4] --> ENGINE
     ENGINE --> CORE[PCB, estados y tabla - E1]
     ENGINE --> SYSCALL[CPUContext y SyscallHandler - E1]
@@ -61,6 +68,7 @@ flowchart TD
 | metrics/ | E4 | Métricas, reportes y gráficas |
 | engine.py | E5 | Orquestación de la simulación |
 | cli/ | E5 | Interfaz de terminal y dashboard |
+| gui/ | E5 | Interfaz gráfica, comparación, IPC y exportaciones |
 | tests/ | Todas | Pruebas automatizadas |
 
 ## 4. Tecnologías
@@ -68,6 +76,7 @@ flowchart TD
 - Python 3.12.
 - Typer: interfaz de línea de comandos.
 - Rich: tablas y dashboard en tiempo real.
+- PySide6: interfaz gráfica de escritorio.
 - Matplotlib: gráficas de rendimiento.
 - Multiprocessing: procesos reales, pipes y memoria compartida.
 - Pytest e Hypothesis: pruebas automatizadas.
@@ -89,7 +98,7 @@ git clone https://github.com/jendrick19/proyecto-sistemasOperativos-process-engi
 cd proyecto-sistemasOperativos-process-engine
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,gui]"
 pre-commit install
 ```
 
@@ -100,7 +109,7 @@ git clone https://github.com/jendrick19/proyecto-sistemasOperativos-process-engi
 cd proyecto-sistemasOperativos-process-engine
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,gui]"
 pre-commit install
 ```
 
@@ -110,6 +119,29 @@ pre-commit install
 osengine version
 osengine --help
 ```
+
+### Ejecutar la interfaz gráfica
+
+```bash
+python -m os_process_engine.gui.main
+```
+
+La aplicación dispone de tres secciones:
+
+- Simulación: planificación, PCB, métricas y Gantt dinámico.
+- Comparación: evaluación gráfica de los seis algoritmos.
+- IPC: demostraciones reales de comunicación interprocesos.
+
+Las tres secciones permiten exportar sus resultados.
+
+La interfaz gráfica es opcional. Para utilizar únicamente
+la terminal se puede instalar el proyecto mediante:
+
+```bash
+python -m pip install -e .
+```
+
+Consulta la [guía completa de la interfaz gráfica](docs/GUI.md).
 
 ## 6. Algoritmos de planificación
 
@@ -313,10 +345,11 @@ pre-commit run --all-files
 
 La suite incluye pruebas unitarias, integración, casos de referencia, validación de entradas, concurrencia, integridad IPC y limpieza de recursos.
 
-Validación local registrada tras las correcciones del dashboard:
+Validación local registrada en Windows tras completar la interfaz gráfica:
 
-- 470 pruebas aprobadas.
-- 96 % de cobertura general.
+- 508 pruebas aprobadas.
+- 36 pruebas de interfaz gráfica.
+- 97 % de cobertura general.
 - 100 % de cobertura del motor.
 - 100 % de cobertura de CPUContext.
 - 98 % de cobertura del dashboard.
@@ -334,13 +367,15 @@ OS-ProcessEngine es una herramienta educativa, no un kernel real.
 - Las syscalls no agregan ticks adicionales al modelo.
 - La planificación a mediano plazo representa suspensión lógica de procesos READY, no intercambio físico de memoria.
 - La demostración IPC utiliza procesos y mecanismos reales del sistema operativo, de forma independiente del planificador simulado.
-- La interfaz principal es un dashboard de terminal.
+- El proyecto dispone de una interfaz de terminal y una interfaz gráfica opcional.
+- La GUI está orientada a escenarios pequeños; las cargas masivas pueden ejecutarse desde la terminal.
 - Las pruebas de concurrencia y recursos aportan evidencia de estabilidad dentro de las condiciones evaluadas.
 
 ## 14. Documentación técnica
 
 - [Plan del proyecto](docs/PLAN_PROYECTO.md)
 - [Guía de integración del motor](docs/INTEGRACION_E5_B.md)
+- [Guía de la interfaz gráfica](docs/GUI.md)
 - [Normas de contribución](CONTRIBUTING.md)
 
 ## 15. Desarrollo colaborativo
